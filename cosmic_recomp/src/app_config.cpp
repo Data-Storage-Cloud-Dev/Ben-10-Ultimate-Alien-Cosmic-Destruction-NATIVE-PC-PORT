@@ -4,7 +4,6 @@
 #include <array>
 #include <cctype>
 #include <chrono>
-#include <cstdlib>
 #include <ctime>
 #include <fstream>
 #include <iomanip>
@@ -400,13 +399,6 @@ std::filesystem::path GetExecutableDir() {
     }
     buf.resize(buf.size() * 2);
   }
-#elif defined(__ANDROID__)
-  // ReXActivity sets XDG_DATA_HOME to Context.getExternalFilesDir(null)
-  // (/sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files).
-  if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg != nullptr && xdg[0] != '\0') {
-    return std::filesystem::path(xdg);
-  }
-  return std::filesystem::path("/sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files");
 #else
   std::error_code ec;
   auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
@@ -476,15 +468,19 @@ void NormalizeConfig(AppConfig& cfg) {
     cfg.gpu_adapter = -1;
   }
 
-#ifdef _WIN32
   std::string gd = ToLowerAscii(cfg.gpu_driver);
   cfg.gpu_driver = (gd == "vulkan") ? "vulkan" : "d3d12";
-#else
-  cfg.gpu_driver = "vulkan";
-#endif
 
   std::string op = ToLowerAscii(cfg.overlay_position);
   cfg.overlay_position = (op == "top_right") ? "top_right" : "top_left";
+
+  cfg.fov_offset = std::clamp(cfg.fov_offset, -20, 30);
+  cfg.colors.jacket_r = std::clamp(cfg.colors.jacket_r, 0, 255);
+  cfg.colors.jacket_g = std::clamp(cfg.colors.jacket_g, 0, 255);
+  cfg.colors.jacket_b = std::clamp(cfg.colors.jacket_b, 0, 255);
+  cfg.colors.omnitrix_r = std::clamp(cfg.colors.omnitrix_r, 0, 255);
+  cfg.colors.omnitrix_g = std::clamp(cfg.colors.omnitrix_g, 0, 255);
+  cfg.colors.omnitrix_b = std::clamp(cfg.colors.omnitrix_b, 0, 255);
 
   cfg.controls.mnk_sensitivity_pct = std::clamp(cfg.controls.mnk_sensitivity_pct, 25, 300);
 
@@ -576,6 +572,18 @@ bool LoadAppConfig(const std::filesystem::path& config_path, AppConfig& out_cfg,
   read_bool("show_overlay", cfg.show_overlay);
   read_str("overlay_position", cfg.overlay_position);
 
+  read_int("fov_offset", cfg.fov_offset);
+  read_bool("show_hud", cfg.show_hud);
+
+  read_bool("custom_colors_enabled", cfg.colors.enabled);
+  read_int("ben_jacket_r", cfg.colors.jacket_r);
+  read_int("ben_jacket_g", cfg.colors.jacket_g);
+  read_int("ben_jacket_b", cfg.colors.jacket_b);
+  read_int("omnitrix_r", cfg.colors.omnitrix_r);
+  read_int("omnitrix_g", cfg.colors.omnitrix_g);
+  read_int("omnitrix_b", cfg.colors.omnitrix_b);
+  read_bool("recolor_alien_omnitrix", cfg.colors.recolor_alien_omnitrix);
+
   if (auto it = values.find("enabled_mods");
       it != values.end() && it->second.kind == JsonValue::Kind::kStringArray) {
     cfg.enabled_mods = it->second.str_array;
@@ -658,6 +666,18 @@ bool SaveAppConfig(const std::filesystem::path& config_path, const AppConfig& in
   write_bool("skip_intro", cfg.skip_intro);
   write_bool("show_overlay", cfg.show_overlay);
   write_str("overlay_position", cfg.overlay_position);
+
+  write_int("fov_offset", cfg.fov_offset);
+  write_bool("show_hud", cfg.show_hud);
+
+  write_bool("custom_colors_enabled", cfg.colors.enabled);
+  write_int("ben_jacket_r", cfg.colors.jacket_r);
+  write_int("ben_jacket_g", cfg.colors.jacket_g);
+  write_int("ben_jacket_b", cfg.colors.jacket_b);
+  write_int("omnitrix_r", cfg.colors.omnitrix_r);
+  write_int("omnitrix_g", cfg.colors.omnitrix_g);
+  write_int("omnitrix_b", cfg.colors.omnitrix_b);
+  write_bool("recolor_alien_omnitrix", cfg.colors.recolor_alien_omnitrix);
 
   out << "  \"enabled_mods\": [";
   for (size_t i = 0; i < cfg.enabled_mods.size(); ++i) {

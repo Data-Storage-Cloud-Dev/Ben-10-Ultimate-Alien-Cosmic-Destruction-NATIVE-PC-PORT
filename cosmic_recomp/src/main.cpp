@@ -14,6 +14,7 @@
 
 #include "app_config.h"
 #include "diagnostics.h"
+#include "gameplay_tweaks.h"
 #include "generated/default/cosmic_recomp_init.h"
 #include "metrics_overlay.h"
 #include "vfs_mods.h"
@@ -229,6 +230,9 @@ class CosmicRecompApp : public rex::app::TitleApp {
     cosmic::InstallCrashDiagnostics();
     diag_sink_guard_.emplace(REX_LOGGER().AddSink(diag_sink_));
 
+    cosmic::gameplay::SetFovOffset(config_.fov_offset);
+    cosmic::gameplay::SetHudVisible(config_.show_hud);
+
     cosmic::LogStartupHeader(sys, config_, active_gpu_adapter, config_path, resolved_game_root_,
                                 resolved_saves_dir_, rotation);
     REXLOG_INFO(" QoL/Mods    : skip_intro={} | overlay={} ({}) | mnk_mode={} | active_mods={}",
@@ -260,7 +264,7 @@ class CosmicRecompApp : public rex::app::TitleApp {
       }
     }
 
-    if (config_.skip_intro) {
+    if (config_.skip_intro || config_.colors.enabled) {
       std::filesystem::path target_root = resolved_game_root_;
       if (auto cli_root = GetCommandLine().Get("title.game_root"); cli_root && !cli_root->empty()) {
         target_root = cosmic::Utf8ToPath(std::string(*cli_root));
@@ -269,7 +273,7 @@ class CosmicRecompApp : public rex::app::TitleApp {
         target_root = cosmic::Utf8ToPath(std::string(*old_cli));
       }
 
-      if (auto provider = cosmic::CreateSkipIntroGameProvider(target_root)) {
+      if (auto provider = cosmic::CreateCosmicGameProvider(target_root, config_.skip_intro, config_.colors)) {
         return rex::Ok(std::move(provider));
       }
     }
