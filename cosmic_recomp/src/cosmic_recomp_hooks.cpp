@@ -1,8 +1,8 @@
 // cosmic_recomp - ReXGlue Recompiled Project Hooks (Ben 10 Ultimate Alien: Cosmic Destruction)
 //
 // Title ID: 445007F7 | Media ID: 78E3E986
-// Strong overrides of weak DEFINE_REX_FUNC symbols for gameplay QoL (FOV, HUD toggle)
-// and runtime crash guards (invalid guest object / null effect pointers).
+// Strong overrides of weak DEFINE_REX_FUNC symbols for gameplay QoL (FOV, HUD toggle,
+// Ultimate Anytime L3/F bridge) and runtime crash guards.
 
 #include <algorithm>
 #include <atomic>
@@ -12,6 +12,7 @@
 
 #include "gameplay_tweaks.h"
 #include "generated/default/cosmic_recomp_funcs.h"
+#include "ultimate_script_patcher.h"
 
 namespace {
 
@@ -20,6 +21,12 @@ constexpr u32 kMaxValidGuestAddr = 0xE0000000u;
 
 inline bool IsPlausibleGuestPtr(u32 addr) {
   return addr >= kMinValidGuestAddr && addr < kMaxValidGuestAddr;
+}
+
+inline u32 FloatToGuestBits(float v) {
+  u32 bits = 0;
+  std::memcpy(&bits, &v, sizeof(bits));
+  return bits;
 }
 
 }  // namespace
@@ -34,9 +41,7 @@ extern "C" void sub_821A5898(PPCContext& __restrict ctx, u8* base) {
     std::memcpy(&fov_deg, &orig_bits, sizeof(float));
     if (fov_deg > 10.0f && fov_deg < 140.0f) {
       const float adjusted = std::clamp(fov_deg + static_cast<float>(fov_offset), 25.0f, 115.0f);
-      u32 adjusted_bits = 0;
-      std::memcpy(&adjusted_bits, &adjusted, sizeof(float));
-      REX_STORE_U32(ctx.r3.u32 + 80u, adjusted_bits);
+      REX_STORE_U32(ctx.r3.u32 + 80u, FloatToGuestBits(adjusted));
       __imp__sub_821A5898(ctx, base);
       REX_STORE_U32(ctx.r3.u32 + 80u, orig_bits);
       return;
@@ -53,7 +58,20 @@ extern "C" void sub_821B6DC0(PPCContext& __restrict ctx, u8* base) {
   __imp__sub_821B6DC0(ctx, base);
 }
 
-// Script VM object member lookup: guard against non-pointer values (e.g. plain integers) in r3.
+// XamInputGetState game wrapper: observes L3 / F rising edge for Ultimate Anytime on controller 0.
+extern "C" void sub_82473060(PPCContext& __restrict ctx, u8* base) {
+  const u32 user_idx = ctx.r3.u32;
+  const u32 state_ptr = ctx.r4.u32;
+  __imp__sub_82473060(ctx, base);
+  if (user_idx == 0u && ctx.r3.u32 == 0u && IsPlausibleGuestPtr(state_ptr)) {
+    const u16 buttons = REX_LOAD_U16(state_ptr + 4u);
+    cosmic::gameplay::ObserveL3Button((buttons & 0x0040u) != 0u);  // LEFT_THUMB (L3 / F)
+  }
+}
+
+// Script VM object/global lookup:
+// 1. Guards against non-pointer values (e.g. plain integers) in r3.
+// 2. Updates our 3 Ultimate Anytime bridge globals live when queried by globals.ds.
 extern "C" void sub_82239138(PPCContext& __restrict ctx, u8* base) {
   if (!IsPlausibleGuestPtr(ctx.r3.u32)) {
     static std::atomic<uint32_t> guard_hits{0};
@@ -64,7 +82,22 @@ extern "C" void sub_82239138(PPCContext& __restrict ctx, u8* base) {
     ctx.r3.u64 = 0;
     return;
   }
+
+  const u32 key = ctx.r4.u32;
   __imp__sub_82239138(ctx, base);
+
+  const u32 slot = ctx.r3.u32;
+  if (IsPlausibleGuestPtr(slot)) {
+    if (key == cosmic::kBridgeUltEnabledId) {
+      REX_STORE_U32(slot + 4u,
+                    FloatToGuestBits(cosmic::gameplay::IsUltimateAnytimeEnabled() ? 1.0f : 0.0f));
+    } else if (key == cosmic::kBridgeUltButtonId) {
+      REX_STORE_U32(slot + 4u,
+                    FloatToGuestBits(cosmic::gameplay::ConsumeL3Edge() ? 1.0f : 0.0f));
+    } else if (key == cosmic::kBridgeUltDeltaId) {
+      REX_STORE_U32(slot + 4u, FloatToGuestBits(cosmic::gameplay::ConsumeFrameDeltaSec()));
+    }
+  }
 }
 
 // Effect instance initializer: guard against null effect instances when effect allocation fails.
