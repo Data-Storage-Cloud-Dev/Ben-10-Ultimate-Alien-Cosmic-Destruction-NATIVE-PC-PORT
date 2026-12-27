@@ -286,7 +286,7 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
   constexpr std::string_view kGPairPending = "ua_ult_pair_pending";
   constexpr std::string_view kGForms = "ua_ult_forms";
   constexpr std::string_view kGOwnsGate = "ua_ult_owns_gate";
-  constexpr std::string_view kGBridgeInit = "ua_ult_bridge_init";
+  constexpr std::string_view kGBridge = "ua_ult_bridge";
 
   constexpr std::string_view kFnInitBridge = "UaUltInitBridge";
   constexpr std::string_view kFnLoad = "UaUltLoad";
@@ -300,19 +300,20 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
 
   std::vector<DsRecord> out;
 
-  // 1. UaUltInitBridge(): ensures our 3 native bridge globals exist as VM Number slots.
+  // 1. UaUltInitBridge(): ensures our bridge table & 3 numeric fields exist so GetField (opcode 0x17)
+  // always routes through sub_82239138 in cosmic_recomp_hooks.cpp.
   {
     VmBuilder b;
-    b.GetGlobal(0, kGBridgeInit);
+    b.GetGlobal(0, kGBridge);
     b.JumpIfFalse(0, "do_init");
     b.Jump("done");
     b.Label("do_init");
+    b.NewTable(28);
     b.Num(1, 0.0f);
-    b.PutGlobal(1, kBridgeUltEnabledId);
-    b.PutGlobal(1, kBridgeUltButtonId);
-    b.PutGlobal(1, kBridgeUltDeltaId);
-    b.Bool(1, true);
-    b.PutGlobal(1, kGBridgeInit);
+    b.PutField(28, kBridgeUltEnabledId, 1);
+    b.PutField(28, kBridgeUltButtonId, 1);
+    b.PutField(28, kBridgeUltDeltaId, 1);
+    b.PutGlobal(28, kGBridge);
     b.Label("done");
     b.Return();
     out.push_back({DsCrc32Lower(kFnInitBridge), 0u, b.Finish()});
@@ -322,7 +323,8 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
   {
     VmBuilder b;
     b.CallGlobal(kFnInitBridge);
-    b.GetGlobal(0, kBridgeUltEnabledId);
+    b.GetGlobal(28, kGBridge);
+    b.GetField(0, 28, kBridgeUltEnabledId);
     b.Num(1, 1.0f);
     b.BinOp(0x10u, 2, 0, 1);  // ==
     b.JumpIfFalse(2, "end");
@@ -570,7 +572,8 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
   // 8. UaUltRequest(): transforms current normal alien into its matching Ultimate.
   {
     VmBuilder b;
-    b.GetGlobal(0, kBridgeUltEnabledId);
+    b.GetGlobal(28, kGBridge);
+    b.GetField(0, 28, kBridgeUltEnabledId);
     b.Num(1, 1.0f);
     b.BinOp(0x10u, 2, 0, 1);
     b.JumpIfFalse(2, "end");
@@ -621,7 +624,8 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
     VmBuilder b;
     b.CallGlobal(kFnInitBridge);
     // Always consume button edge even if dead/disabled so stale clicks don't fire later.
-    b.GetGlobal(15, kBridgeUltButtonId);
+    b.GetGlobal(28, kGBridge);
+    b.GetField(15, 28, kBridgeUltButtonId);
 
     b.GetGlobal(1, "player");
     b.JumpIfFalse(1, "end");
@@ -706,7 +710,8 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
     b.JumpIfFalse(2, "reset_phase");
 
     b.Label("tick_timer");
-    b.GetGlobal(5, kBridgeUltDeltaId);
+    b.GetGlobal(28, kGBridge);
+    b.GetField(5, 28, kBridgeUltDeltaId);
     b.Num(6, 0.0f);
     b.BinOp(0x13u, 2, 5, 6);  // dt > 0
     b.JumpIfFalse(2, "update_meter");
