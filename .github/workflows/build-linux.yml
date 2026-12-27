@@ -120,49 +120,49 @@ jobs:
           curl -fSL -o "$stage_dir/gamecontrollerdb.txt" \
             "https://raw.githubusercontent.com/mdqinc/SDL_GameControllerDB/master/gamecontrollerdb.txt"
 
-          cat > "$stage_dir/launch.sh" << 'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-export LD_LIBRARY_PATH="$DIR:${LD_LIBRARY_PATH:-}"
-export SDL_GAMECONTROLLERCONFIG_FILE="$DIR/gamecontrollerdb.txt"
-exec "$DIR/cosmic_recomp" "$@"
-EOF
+          sed 's/^          //' > "$stage_dir/launch.sh" << 'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+          export LD_LIBRARY_PATH="$DIR:${LD_LIBRARY_PATH:-}"
+          export SDL_GAMECONTROLLERCONFIG_FILE="$DIR/gamecontrollerdb.txt"
+          exec "$DIR/cosmic_recomp" "$@"
+          EOF
           chmod +x "$stage_dir/launch.sh"
 
-          cat > "$stage_dir/config.json" << 'EOF'
-{
-  "game_root": "./extracted",
-  "saves_dir": "./saves",
-  "mods_dir": "./mods",
-  "resolution": "1080p",
-  "resolution_scale": 1,
-  "window_mode": "borderless",
-  "fullscreen": true,
-  "vsync": true,
-  "unlock_fps": false,
-  "log_level": "normal",
-  "gpu_adapter": -1,
-  "gpu_driver": "vulkan",
-  "fast_gpu_mode": true,
-  "skip_intro": false,
-  "show_overlay": false,
-  "overlay_position": "top_left",
-  "enabled_mods": [],
-  "mnk_mode": true,
-  "mnk_mouse": false,
-  "mnk_sensitivity_pct": 100
-}
-EOF
+          sed 's/^          //' > "$stage_dir/config.json" << 'EOF'
+          {
+            "game_root": "./extracted",
+            "saves_dir": "./saves",
+            "mods_dir": "./mods",
+            "resolution": "1080p",
+            "resolution_scale": 1,
+            "window_mode": "borderless",
+            "fullscreen": true,
+            "vsync": true,
+            "unlock_fps": false,
+            "log_level": "normal",
+            "gpu_adapter": -1,
+            "gpu_driver": "vulkan",
+            "fast_gpu_mode": true,
+            "skip_intro": false,
+            "show_overlay": false,
+            "overlay_position": "top_left",
+            "enabled_mods": [],
+            "mnk_mode": true,
+            "mnk_mouse": false,
+            "mnk_sensitivity_pct": 100
+          }
+          EOF
 
-          cat > "$stage_dir/extracted/README.txt" << 'EOF'
-Coloque aqui os arquivos extraidos da sua copia legal do jogo
-"Ben 10 Ultimate Alien: Cosmic Destruction" (Xbox 360), garantindo que "default.xex" fique em:
+          sed 's/^          //' > "$stage_dir/extracted/README.txt" << 'EOF'
+          Coloque aqui os arquivos extraidos da sua copia legal do jogo
+          "Ben 10 Ultimate Alien: Cosmic Destruction" (Xbox 360), garantindo que "default.xex" fique em:
 
-  extracted/default.xex
+            extracted/default.xex
 
-Depois execute ./launch.sh (ou adicione launch.sh como Non-Steam Game no Steam Deck).
-EOF
+          Depois execute ./launch.sh (ou adicione launch.sh como Non-Steam Game no Steam Deck).
+          EOF
 
           echo "Pasta de mods nao-destrutivos (configure enabled_mods em config.json)." > "$stage_dir/mods/README.txt"
           echo "Pasta opcional para Title Updates (montada como UPDATE:\)." > "$stage_dir/update/README.txt"
