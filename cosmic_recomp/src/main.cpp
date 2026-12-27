@@ -219,6 +219,9 @@ class CosmicRecompApp : public rex::app::TitleApp {
     cosmic::gameplay::SetFovOffset(config_.fov_offset);
     cosmic::gameplay::SetHudVisible(config_.show_hud);
     cosmic::gameplay::SetUltimateAnytime(config_.ultimate_anytime);
+    cosmic::gameplay::SetGameplayMods(config_.ultimate_infinite_time, config_.ultimate_no_cooldown,
+                                      config_.infinite_energy, config_.god_mode,
+                                      config_.hardcore_mode);
 
     cosmic::LogStartupHeader(sys, config_, active_gpu_adapter, config_path, resolved_game_root_,
                                 resolved_saves_dir_, rotation);
@@ -254,7 +257,9 @@ class CosmicRecompApp : public rex::app::TitleApp {
       }
     }
 
-    if (config_.skip_intro || config_.colors.enabled || config_.ultimate_anytime) {
+    const bool need_script_patch = config_.ultimate_anytime || config_.infinite_energy ||
+                                   config_.god_mode || config_.hardcore_mode;
+    if (config_.skip_intro || config_.colors.enabled || need_script_patch) {
       std::filesystem::path target_root = resolved_game_root_;
       if (auto cli_root = GetCommandLine().Get("title.game_root"); cli_root && !cli_root->empty()) {
         target_root = cosmic::Utf8ToPath(std::string(*cli_root));
@@ -264,7 +269,7 @@ class CosmicRecompApp : public rex::app::TitleApp {
       }
 
       if (auto provider = cosmic::CreateCosmicGameProvider(
-              target_root, config_.skip_intro, config_.colors, config_.ultimate_anytime)) {
+              target_root, config_.skip_intro, config_.colors, need_script_patch)) {
         return rex::Ok(std::move(provider));
       }
     }

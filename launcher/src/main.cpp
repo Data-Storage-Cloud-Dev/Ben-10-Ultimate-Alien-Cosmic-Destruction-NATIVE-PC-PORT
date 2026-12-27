@@ -1779,11 +1779,32 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
                            "Supremo a Qualquer Momento (L3 / F)");
         ImGui::Checkbox("Ativar Transformacao Suprema Livre (L3 no controle / F no teclado)",
                         &state.config.ultimate_anytime);
+        ImGui::BeginDisabled(!state.config.ultimate_anytime);
+        ImGui::Indent(18.0f);
+        ImGui::Checkbox("Tempo Infinito na Forma Suprema (nao volta automaticamente apos 60s)",
+                        &state.config.ultimate_infinite_time);
+        ImGui::Checkbox("Recarga Instantanea (sem esperar 20s para virar Supremo novamente)",
+                        &state.config.ultimate_no_cooldown);
+        ImGui::Unindent(18.0f);
+        ImGui::EndDisabled();
         ImGui::TextWrapped(
-            "Transforme-se primeiro em um alien compativel (Spider Monkey, Humungousaur, Echo "
-            "Echo, Swampfire ou Big Chill) e aperte L3 / F para evoluir para a forma Suprema "
-            "por ate 60 segundos usando a barra de energia (aperte L3 / F novamente para voltar "
-            "antes com recarga proporcional). Aplicado na memoria sem alterar extracted/.");
+            "Transforme-se em Spider Monkey, Humungousaur, Echo Echo, Swampfire ou Big Chill e "
+            "aperte L3 / F para evoluir para a forma Suprema (aperte novamente para voltar).");
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+        ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f), "Modos de Gameplay & Desafio");
+        ImGui::Checkbox("Energia Infinita (barra de habilidades sempre cheia)",
+                        &state.config.infinite_energy);
+        if (ImGui::Checkbox("Modo Treino / Vida Infinita", &state.config.god_mode) &&
+            state.config.god_mode) {
+          state.config.hardcore_mode = false;
+        }
+        if (ImGui::Checkbox("Modo Hardcore (vida maxima limitada a 50%)",
+                            &state.config.hardcore_mode) &&
+            state.config.hardcore_mode) {
+          state.config.god_mode = false;
+        }
         ImGui::Spacing();
         ImGui::TextDisabled(
             "Protecoes de estabilidade ativas automaticamente: guarda contra ponteiro invalido na "
