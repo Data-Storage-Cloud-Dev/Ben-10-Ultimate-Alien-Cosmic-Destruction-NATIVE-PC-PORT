@@ -32,6 +32,7 @@
 #include "imgui.h"
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_win32.h"
+#include "omnitrix_emblem.h"
 
 #ifndef COSMIC_BUILD_VERSION
 #define COSMIC_BUILD_VERSION "0.1.0"
@@ -726,7 +727,7 @@ struct LauncherState {
   }
 };
 
-void ApplyOmniverseTheme() {
+void ApplyOmnitrixTheme() {
   ImGuiStyle& style = ImGui::GetStyle();
   ImGui::StyleColorsDark(&style);
 
@@ -890,6 +891,16 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
   DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark_mode,
                         sizeof(dark_mode));
 
+  HICON icon_big = omnitrix_ui::CreateOmnitrixWindowIcon(omnitrix_ui::OmnitrixEra::kUltimatrix, 48);
+  HICON icon_small =
+      omnitrix_ui::CreateOmnitrixWindowIcon(omnitrix_ui::OmnitrixEra::kUltimatrix, 16);
+  if (icon_big) {
+    SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(icon_big));
+  }
+  if (icon_small) {
+    SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(icon_small));
+  }
+
   if (!CreateDeviceD3D(hwnd)) {
     CleanupDeviceD3D();
     DestroyWindow(hwnd);
@@ -907,7 +918,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
   io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
   io.IniFilename = nullptr;
 
-  ApplyOmniverseTheme();
+  ApplyOmnitrixTheme();
 
   ImFont* ui_font = nullptr;
   ImFont* title_font = nullptr;
@@ -1031,45 +1042,58 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     // ===================== HEADER BANNER =====================
     ImGui::BeginChild("##HeaderCard", ImVec2(0, 0),
                       ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
-    if (title_font) {
-      ImGui::PushFont(title_font);
-    }
-    ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f), "BEN 10 ULTIMATE ALIEN: COSMIC DESTRUCTION  |  NATIVE PC PORT");
-    if (title_font) {
-      ImGui::PopFont();
-    }
-    ImGui::SameLine();
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 4.0f);
-    ImGui::TextDisabled("v%s (%s)  |  Title 445007F7", COSMIC_BUILD_VERSION,
-                        COSMIC_GIT_COMMIT);
+    {
+      const ImVec2 header_origin = ImGui::GetCursorScreenPos();
+      constexpr float kEmblemRadius = 24.0f;
+      const ImVec2 emblem_center(header_origin.x + kEmblemRadius + 4.0f,
+                                 header_origin.y + kEmblemRadius + 3.0f);
+      omnitrix_ui::DrawOmnitrixEmblem(ImGui::GetWindowDrawList(), emblem_center, kEmblemRadius,
+                                      omnitrix_ui::OmnitrixEra::kUltimatrix);
+      ImGui::Dummy(ImVec2(kEmblemRadius * 2.0f + 14.0f, kEmblemRadius * 2.0f + 6.0f));
+      ImGui::SameLine();
+      ImGui::BeginGroup();
+      if (title_font) {
+        ImGui::PushFont(title_font);
+      }
+      ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f),
+                         "BEN 10 ULTIMATE ALIEN: COSMIC DESTRUCTION  |  NATIVE PC PORT");
+      if (title_font) {
+        ImGui::PopFont();
+      }
+      ImGui::SameLine();
+      ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 4.0f);
+      ImGui::TextDisabled("v%s (%s)  |  Title 445007F7", COSMIC_BUILD_VERSION,
+                          COSMIC_GIT_COMMIT);
 
-    if (has_xex) {
-      ImGui::TextColored(ImVec4(0.24f, 0.92f, 0.45f, 1.00f),
-                         "[OK] default.xex encontrado (%.2f MB)",
-                         static_cast<double>(xex_size) / (1024.0 * 1024.0));
-    } else {
-      ImGui::TextColored(ImVec4(0.95f, 0.30f, 0.30f, 1.00f),
-                         "[ERRO] default.xex nao encontrado em %s",
-                         cosmic::PathToUtf8(resolved_game_root).c_str());
-    }
-    ImGui::SameLine();
-    ImGui::TextDisabled(" | ");
-    ImGui::SameLine();
-    if (!has_game_exe) {
-      ImGui::TextColored(ImVec4(0.95f, 0.30f, 0.30f, 1.00f),
-                         "[ERRO] cosmic_recomp.exe ausente");
-    } else if (state.game_running) {
-      ImGui::TextColored(ImVec4(0.30f, 0.80f, 1.00f, 1.00f), "[EM EXECUCAO] PID %lu",
-                         static_cast<unsigned long>(state.game_pid));
-    } else {
-      ImGui::TextColored(ImVec4(0.24f, 0.92f, 0.45f, 1.00f), "[PRONTO] cosmic_recomp.exe");
-    }
-    if (!state.config.enabled_mods.empty()) {
+      if (has_xex) {
+        ImGui::TextColored(ImVec4(0.24f, 0.92f, 0.45f, 1.00f),
+                           "[OK] default.xex encontrado (%.2f MB)",
+                           static_cast<double>(xex_size) / (1024.0 * 1024.0));
+      } else {
+        ImGui::TextColored(ImVec4(0.95f, 0.30f, 0.30f, 1.00f),
+                           "[ERRO] default.xex nao encontrado em %s",
+                           cosmic::PathToUtf8(resolved_game_root).c_str());
+      }
       ImGui::SameLine();
       ImGui::TextDisabled(" | ");
       ImGui::SameLine();
-      ImGui::TextColored(ImVec4(0.42f, 0.85f, 1.00f, 1.00f), "[MODS] %zu ativo(s)",
-                         state.config.enabled_mods.size());
+      if (!has_game_exe) {
+        ImGui::TextColored(ImVec4(0.95f, 0.30f, 0.30f, 1.00f),
+                           "[ERRO] cosmic_recomp.exe ausente");
+      } else if (state.game_running) {
+        ImGui::TextColored(ImVec4(0.30f, 0.80f, 1.00f, 1.00f), "[EM EXECUCAO] PID %lu",
+                           static_cast<unsigned long>(state.game_pid));
+      } else {
+        ImGui::TextColored(ImVec4(0.24f, 0.92f, 0.45f, 1.00f), "[PRONTO] cosmic_recomp.exe");
+      }
+      if (!state.config.enabled_mods.empty()) {
+        ImGui::SameLine();
+        ImGui::TextDisabled(" | ");
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(0.42f, 0.85f, 1.00f, 1.00f), "[MODS] %zu ativo(s)",
+                           state.config.enabled_mods.size());
+      }
+      ImGui::EndGroup();
     }
     ImGui::EndChild();
 
@@ -1820,6 +1844,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     state.game_process = nullptr;
   }
 
+  if (icon_big) {
+    DestroyIcon(icon_big);
+  }
+  if (icon_small) {
+    DestroyIcon(icon_small);
+  }
   ImGui_ImplDX11_Shutdown();
   ImGui_ImplWin32_Shutdown();
   ImGui::DestroyContext();
