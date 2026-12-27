@@ -15,6 +15,7 @@
 #include <rex/logging/log_category.h>
 
 #include "app_config.h"
+#include "ultimate_script_patcher.h"
 
 namespace cosmic {
 
@@ -365,6 +366,27 @@ void CollectTexturePatchesFromVaps(std::ifstream& stream, uint64_t file_size, ui
   }
 }
 
+class MemoryFileReader final : public rex::filesystem::IFileReader {
+ public:
+  explicit MemoryFileReader(std::shared_ptr<const std::vector<uint8_t>> bytes)
+      : bytes_(std::move(bytes)) {}
+
+  rex::u64 GetSize() const override { return bytes_ ? bytes_->size() : 0u; }
+
+  rex::Result<size_t> Read(std::span<rex::u8> buffer, rex::u64 offset) override {
+    if (!bytes_ || offset >= bytes_->size() || buffer.empty()) {
+      return rex::Ok<size_t>(0);
+    }
+    const size_t to_copy =
+        static_cast<size_t>(std::min<rex::u64>(buffer.size(), bytes_->size() - offset));
+    std::memcpy(buffer.data(), bytes_->data() + offset, to_copy);
+    return rex::Ok<size_t>(to_copy);
+  }
+
+ private:
+  std::shared_ptr<const std::vector<uint8_t>> bytes_;
+};
+
 class HostFileReader final : public rex::filesystem::IFileReader {
  public:
   HostFileReader(std::ifstream stream, rex::u64 size, std::vector<PatchedRegion> patches = {})
@@ -421,8 +443,11 @@ class HostFileReader final : public rex::filesystem::IFileReader {
 class FilteredHostFileProvider final : public rex::filesystem::IFileSystemProvider {
  public:
   FilteredHostFileProvider(std::filesystem::path root, bool skip_intro,
-                           const CustomColorsConfig& colors)
-      : root_(std::move(root)), skip_intro_(skip_intro), colors_(colors) {
+                           const CustomColorsConfig& colors, bool ultimate_anytime)
+      : root_(std::move(root)),
+        skip_intro_(skip_intro),
+        colors_(colors),
+        ultimate_anytime_(ultimate_anytime) {
     IndexDirectory("", root_);
   }
 
@@ -476,6 +501,11 @@ class FilteredHostFileProvider final : public rex::filesystem::IFileSystemProvid
                                   rex::filesystem::FileAttributes::kDirectory)) {
       return rex::Err<std::unique_ptr<rex::filesystem::IFileReader>>(rex::filesystem::BuildError(
           rex::filesystem::FileSystemError::kIsDirectory, "is a directory: " + std::string(path)));
+    }
+    if (key == "global\\scripts\\globals.ds" && patched_globals_ds_) {
+      std::unique_ptr<rex::filesystem::IFileReader> reader =
+          std::make_unique<MemoryFileReader>(patched_globals_ds_);
+      return rex::Ok(std::move(reader));
     }
     std::ifstream in(it->second.host_path, std::ios::binary);
     if (!in.is_open()) {
@@ -542,6 +572,21 @@ class FilteredHostFileProvider final : public rex::filesystem::IFileSystemProvid
         if (ec) {
           st.size = 0;
         }
+        if (ultimate_anytime_ && key == "global\\scripts\\globals.ds" && st.size > 0 &&
+            st.size < 4u * 1024u * 1024u) {
+          std::ifstream g_in(entry.path(), std::ios::binary);
+          if (g_in.is_open()) {
+            std::vector<uint8_t> raw(static_cast<size_t>(st.size));
+            g_in.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size()));
+            if (static_cast<size_t>(g_in.gcount()) == raw.size()) {
+              auto patched = std::make_shared<std::vector<uint8_t>>();
+              if (PatchGlobalsDsForUltimateAnytime(raw, *patched)) {
+                patched_globals_ds_ = std::move(patched);
+                st.size = patched_globals_ds_->size();
+              }
+            }
+          }
+        }
         st.allocation_size =
             ((st.size + rex::filesystem::kBytesPerSector - 1) / rex::filesystem::kBytesPerSector) *
             rex::filesystem::kBytesPerSector;
@@ -562,6 +607,8 @@ class FilteredHostFileProvider final : public rex::filesystem::IFileSystemProvid
   std::filesystem::path root_;
   bool skip_intro_ = false;
   CustomColorsConfig colors_;
+  bool ultimate_anytime_ = false;
+  std::shared_ptr<const std::vector<uint8_t>> patched_globals_ds_;
   std::unordered_map<std::string, Node> nodes_;
   std::unordered_map<std::string, std::vector<rex::filesystem::FileStat>> children_;
   size_t skipped_intros_ = 0;
@@ -608,18 +655,21 @@ std::vector<rex::filesystem::MountSource> BuildModVfsOverlays(
 }
 
 std::shared_ptr<rex::filesystem::IFileSystemProvider> CreateCosmicGameProvider(
-    const std::filesystem::path& game_root, bool skip_intro, const CustomColorsConfig& colors) {
+    const std::filesystem::path& game_root, bool skip_intro, const CustomColorsConfig& colors,
+    bool ultimate_anytime) {
   std::error_code ec;
   if (!std::filesystem::exists(game_root, ec) || !std::filesystem::is_directory(game_root, ec)) {
     REXLOG_WARN("CosmicVFS: game_root '{}' is not a directory; falling back to default mount",
                 PathToUtf8(game_root));
     return nullptr;
   }
-  auto provider = std::make_shared<FilteredHostFileProvider>(game_root, skip_intro, colors);
+  auto provider = std::make_shared<FilteredHostFileProvider>(game_root, skip_intro, colors,
+                                                             ultimate_anytime);
   REXLOG_INFO(
-      "CosmicVFS: mounted filtered VFS over '{}' (skip_intro={} [{} skipped], custom_colors={})",
+      "CosmicVFS: mounted filtered VFS over '{}' (skip_intro={} [{} skipped], custom_colors={}, "
+      "ultimate_anytime={})",
       PathToUtf8(game_root), skip_intro ? "on" : "off", provider->SkippedIntroCount(),
-      colors.enabled ? "on" : "off");
+      colors.enabled ? "on" : "off", ultimate_anytime ? "on" : "off");
   return provider;
 }
 

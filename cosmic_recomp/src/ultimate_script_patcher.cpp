@@ -1,0 +1,875 @@
+#include "ultimate_script_patcher.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstring>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include <rex/logging/log_category.h>
+
+namespace cosmic {
+
+namespace {
+
+constexpr uint32_t kDsMagic = 0x1BADBABEu;
+constexpr float kActiveDurationSec = 60.0f;
+constexpr float kRechargeDurationSec = 20.0f;
+constexpr float kBenFormId = 17.0f;
+
+// Normal -> Ultimate form ID pairs in Ben 10 Ultimate Alien: Cosmic Destruction.
+constexpr std::array<std::pair<uint32_t, uint32_t>, 5> kUltimatePairs = {{
+    {1u, 15u},  // Spider Monkey -> Ultimate Spider Monkey
+    {2u, 13u},  // Humungousaur -> Ultimate Humungousaur
+    {3u, 14u},  // Echo Echo -> Ultimate Echo Echo
+    {4u, 12u},  // Swampfire -> Ultimate Swampfire
+    {5u, 16u},  // Big Chill -> Ultimate Big Chill
+}};
+
+uint32_t ReadBE32(const uint8_t* p) {
+  return (static_cast<uint32_t>(p[0]) << 24) | (static_cast<uint32_t>(p[1]) << 16) |
+         (static_cast<uint32_t>(p[2]) << 8) | static_cast<uint32_t>(p[3]);
+}
+
+void AppendBE32(std::vector<uint8_t>& out, uint32_t v) {
+  out.push_back(static_cast<uint8_t>((v >> 24) & 0xFFu));
+  out.push_back(static_cast<uint8_t>((v >> 16) & 0xFFu));
+  out.push_back(static_cast<uint8_t>((v >> 8) & 0xFFu));
+  out.push_back(static_cast<uint8_t>(v & 0xFFu));
+}
+
+uint32_t FloatToBits(float f) {
+  uint32_t bits = 0;
+  std::memcpy(&bits, &f, sizeof(bits));
+  return bits;
+}
+
+uint32_t DsCrc32Lower(std::string_view name) {
+  static const auto table = []() {
+    std::array<uint32_t, 256> t{};
+    for (uint32_t i = 0; i < 256u; ++i) {
+      uint32_t c = i;
+      for (int k = 0; k < 8; ++k) {
+        c = (c & 1u) ? (0xEDB88320u ^ (c >> 1u)) : (c >> 1u);
+      }
+      t[i] = c;
+    }
+    return t;
+  }();
+  uint32_t crc = 0xFFFFFFFFu;
+  for (char ch : name) {
+    const uint8_t b = static_cast<uint8_t>(std::tolower(static_cast<unsigned char>(ch)));
+    crc = table[(crc ^ b) & 0xFFu] ^ (crc >> 8u);
+  }
+  return crc ^ 0xFFFFFFFFu;
+}
+
+struct DsRecord {
+  uint32_t id = 0;
+  uint32_t argc = 0;
+  std::vector<uint32_t> words;
+};
+
+// Minimal assembler for Vicious Engine script VM bytecode (globals.ds).
+class VmBuilder {
+ public:
+  void Label(const std::string& name) { labels_[name] = static_cast<uint32_t>(words_.size()); }
+
+  void Nil(uint32_t reg) { words_.push_back((reg << 8) | 0x01u); }
+
+  void Bool(uint32_t reg, bool val) {
+    words_.push_back((static_cast<uint32_t>(val ? 1u : 0u) << 16) | (reg << 8) | 0x02u);
+  }
+
+  void Num(uint32_t reg, float val) {
+    words_.push_back((reg << 8) | 0x03u);
+    words_.push_back(FloatToBits(val));
+  }
+
+  void HashConst(uint32_t reg, uint32_t hash_val) {
+    words_.push_back((reg << 8) | 0x05u);
+    words_.push_back(hash_val);
+  }
+
+  void Move(uint32_t dst, uint32_t src) { words_.push_back((dst << 16) | (src << 8) | 0x06u); }
+
+  void GetGlobal(uint32_t reg, uint32_t id) {
+    words_.push_back((reg << 8) | 0x07u);
+    words_.push_back(id);
+  }
+  void GetGlobal(uint32_t reg, std::string_view name) { GetGlobal(reg, DsCrc32Lower(name)); }
+
+  void PutGlobal(uint32_t reg, uint32_t id) {
+    words_.push_back((reg << 8) | 0x08u);
+    words_.push_back(id);
+  }
+  void PutGlobal(uint32_t reg, std::string_view name) { PutGlobal(reg, DsCrc32Lower(name)); }
+
+  void NewTable(uint32_t reg) { words_.push_back((reg << 8) | 0x16u); }
+
+  void GetField(uint32_t dst, uint32_t obj, uint32_t field_id) {
+    words_.push_back((dst << 16) | (obj << 8) | 0x17u);
+    words_.push_back(field_id);
+  }
+  void GetField(uint32_t dst, uint32_t obj, std::string_view name) {
+    GetField(dst, obj, DsCrc32Lower(name));
+  }
+
+  void GetIndex(uint32_t dst, uint32_t tbl, uint32_t key_reg) {
+    words_.push_back((dst << 24) | (key_reg << 16) | (tbl << 8) | 0x18u);
+  }
+
+  void PutField(uint32_t obj, uint32_t field_id, uint32_t val_reg) {
+    words_.push_back((val_reg << 16) | (obj << 8) | 0x19u);
+    words_.push_back(field_id);
+  }
+
+  void PutIndex(uint32_t tbl, uint32_t key_reg, uint32_t val_reg) {
+    words_.push_back((val_reg << 24) | (key_reg << 16) | (tbl << 8) | 0x1Au);
+  }
+
+  void BinOp(uint32_t op, uint32_t dst, uint32_t lhs, uint32_t rhs) {
+    words_.push_back((dst << 24) | (rhs << 16) | (lhs << 8) | op);
+  }
+
+  void Jump(const std::string& label) {
+    fixups_.push_back({static_cast<uint32_t>(words_.size()), label, 8u});
+    words_.push_back(0x1Du);
+  }
+
+  void JumpIfFalse(uint32_t reg, const std::string& label) {
+    fixups_.push_back({static_cast<uint32_t>(words_.size()), label, 16u});
+    words_.push_back((reg << 8) | 0x1Fu);
+  }
+
+  void CallGlobal(uint32_t fn_id, std::initializer_list<uint32_t> arg_regs = {},
+                  uint32_t result_reg = 20u) {
+    uint32_t idx = 0;
+    for (uint32_t r : arg_regs) {
+      Move(40u + idx, r);
+      ++idx;
+    }
+    GetGlobal(30u, fn_id);
+    words_.push_back((idx << 24) | (40u << 16) | (30u << 8) | 0x20u);
+    words_.push_back(result_reg);
+  }
+  void CallGlobal(std::string_view name, std::initializer_list<uint32_t> arg_regs = {},
+                  uint32_t result_reg = 20u) {
+    CallGlobal(DsCrc32Lower(name), arg_regs, result_reg);
+  }
+
+  void CallMethod(uint32_t obj_reg, uint32_t method_id,
+                  std::initializer_list<uint32_t> arg_regs, uint32_t result_reg = 20u) {
+    uint32_t idx = 0;
+    for (uint32_t r : arg_regs) {
+      Move(40u + idx, r);
+      ++idx;
+    }
+    GetField(30u, obj_reg, method_id);
+    words_.push_back((idx << 24) | (40u << 16) | (30u << 8) | 0x20u);
+    words_.push_back(result_reg);
+  }
+  void CallMethod(uint32_t obj_reg, std::string_view method_name,
+                  std::initializer_list<uint32_t> arg_regs, uint32_t result_reg = 20u) {
+    CallMethod(obj_reg, DsCrc32Lower(method_name), arg_regs, result_reg);
+  }
+
+  void Return() { words_.push_back(0x21u); }
+
+  std::vector<uint32_t> Finish() {
+    for (const auto& fx : fixups_) {
+      const uint32_t target = labels_.at(fx.label);
+      words_[fx.pos] |= (target << fx.shift);
+    }
+    return std::move(words_);
+  }
+
+ private:
+  struct Fixup {
+    uint32_t pos = 0;
+    std::string label;
+    uint32_t shift = 0;
+  };
+  std::vector<uint32_t> words_;
+  std::unordered_map<std::string, uint32_t> labels_;
+  std::vector<Fixup> fixups_;
+};
+
+// Returns word length of VM instruction starting at words[i].
+size_t InsnWordLength(const std::vector<uint32_t>& words, size_t i) {
+  const uint32_t op = words[i] & 0xFFu;
+  if (op == 0x04u) {
+    // Inline null-terminated ASCII string packed big-endian starting at word i + 1.
+    for (size_t w = i + 1; w < words.size(); ++w) {
+      const uint32_t val = words[w];
+      if (((val >> 24) & 0xFFu) == 0u || ((val >> 16) & 0xFFu) == 0u ||
+          ((val >> 8) & 0xFFu) == 0u || (val & 0xFFu) == 0u) {
+        return (w - i) + 1u;
+      }
+    }
+    return words.size() - i;
+  }
+  if (op == 0x03u || op == 0x05u || op == 0x07u || op == 0x08u || op == 0x17u || op == 0x19u ||
+      op == 0x20u) {
+    return 2u;
+  }
+  return 1u;
+}
+
+// Inserts a 0-arg global function call at an exact instruction boundary and relocates all jumps
+// targeting instructions strictly after insert_at.
+bool InsertZeroArgCallAt(std::vector<uint32_t>& words, size_t insert_at, uint32_t target_fn_id) {
+  if (insert_at > words.size()) {
+    return false;
+  }
+
+  bool boundary_found = (insert_at == words.size());
+  std::vector<size_t> insn_offsets;
+  for (size_t i = 0; i < words.size();) {
+    if (i == insert_at) {
+      boundary_found = true;
+    }
+    insn_offsets.push_back(i);
+    const size_t len = InsnWordLength(words, i);
+    if (len == 0 || i + len > words.size()) {
+      return false;
+    }
+    i += len;
+  }
+  if (!boundary_found) {
+    return false;
+  }
+
+  constexpr uint32_t kInsertedWords = 4u;
+  for (size_t at : insn_offsets) {
+    const uint32_t w = words[at];
+    const uint32_t op = w & 0xFFu;
+    if (op == 0x1Du) {
+      const uint32_t tgt = w >> 8;
+      if (tgt > insert_at) {
+        words[at] = ((tgt + kInsertedWords) << 8) | op;
+      }
+    } else if (op == 0x1Eu || op == 0x1Fu) {
+      const uint32_t tgt = w >> 16;
+      if (tgt > insert_at) {
+        words[at] = ((tgt + kInsertedWords) << 16) | (w & 0xFFFFu);
+      }
+    }
+  }
+
+  const std::array<uint32_t, 4> stub = {
+      (30u << 8) | 0x07u,
+      target_fn_id,
+      (0u << 24) | (40u << 16) | (30u << 8) | 0x20u,
+      20u,
+  };
+  words.insert(words.begin() + static_cast<std::ptrdiff_t>(insert_at), stub.begin(), stub.end());
+  return true;
+}
+
+// Builds our clean-room Ultimate Anytime VM functions.
+std::vector<DsRecord> BuildUltimateAnytimeRecords() {
+  constexpr std::string_view kGReady = "ua_ult_ready";
+  constexpr std::string_view kGPhase = "ua_ult_phase";
+  constexpr std::string_view kGTarget = "ua_ult_target";
+  constexpr std::string_view kGRemaining = "ua_ult_remaining";
+  constexpr std::string_view kGCooldown = "ua_ult_cooldown";
+  constexpr std::string_view kGLoadActive = "ua_ult_load_active";
+  constexpr std::string_view kGLoadNext = "ua_ult_load_next";
+  constexpr std::string_view kGLoadPending = "ua_ult_load_pending";
+  constexpr std::string_view kGPairPending = "ua_ult_pair_pending";
+  constexpr std::string_view kGForms = "ua_ult_forms";
+  constexpr std::string_view kGOwnsGate = "ua_ult_owns_gate";
+  constexpr std::string_view kGBridgeInit = "ua_ult_bridge_init";
+
+  constexpr std::string_view kFnInitBridge = "UaUltInitBridge";
+  constexpr std::string_view kFnLoad = "UaUltLoad";
+  constexpr std::string_view kFnLoadNext = "UaUltLoadNext";
+  constexpr std::string_view kFnLoaded = "UaUltLoaded";
+  constexpr std::string_view kFnUnload = "UaUltUnload";
+  constexpr std::string_view kFnFlash = "UaUltFlash";
+  constexpr std::string_view kFnReturnBen = "UaUltReturnBen";
+  constexpr std::string_view kFnRequest = "UaUltRequest";
+  constexpr std::string_view kFnUpdate = "UaUltUpdate";
+
+  std::vector<DsRecord> out;
+
+  // 1. UaUltInitBridge(): ensures our 3 native bridge globals exist as VM Number slots.
+  {
+    VmBuilder b;
+    b.GetGlobal(0, kGBridgeInit);
+    b.JumpIfFalse(0, "do_init");
+    b.Jump("done");
+    b.Label("do_init");
+    b.Num(1, 0.0f);
+    b.PutGlobal(1, kBridgeUltEnabledId);
+    b.PutGlobal(1, kBridgeUltButtonId);
+    b.PutGlobal(1, kBridgeUltDeltaId);
+    b.Bool(1, true);
+    b.PutGlobal(1, kGBridgeInit);
+    b.Label("done");
+    b.Return();
+    out.push_back({DsCrc32Lower(kFnInitBridge), 0u, b.Finish()});
+  }
+
+  // 2. UaUltLoad(): queues sequential preload of the 5 Ultimate forms for the current mission.
+  {
+    VmBuilder b;
+    b.CallGlobal(kFnInitBridge);
+    b.GetGlobal(0, kBridgeUltEnabledId);
+    b.Num(1, 1.0f);
+    b.BinOp(0x10u, 2, 0, 1);  // ==
+    b.JumpIfFalse(2, "end");
+
+    b.GetGlobal(0, kGLoadActive);
+    b.JumpIfFalse(0, "start");
+    b.Jump("end");
+
+    b.Label("start");
+    b.GetGlobal(0, 0x1729D192u);  // mission pending load counter
+    b.JumpIfFalse(0, "no_gate");
+    b.Num(1, 0.0f);
+    b.BinOp(0x13u, 2, 0, 1);  // >
+    b.JumpIfFalse(2, "no_gate");
+    b.Num(1, 10.0f);
+    b.BinOp(0x0Au, 0, 0, 1);  // +
+    b.PutGlobal(0, 0x1729D192u);
+    b.Bool(1, true);
+    b.PutGlobal(1, kGOwnsGate);
+    b.Jump("setup");
+
+    b.Label("no_gate");
+    b.Bool(1, false);
+    b.PutGlobal(1, kGOwnsGate);
+
+    b.Label("setup");
+    b.Num(1, 10.0f);
+    b.PutGlobal(1, kGLoadPending);
+    b.Bool(1, true);
+    b.PutGlobal(1, kGLoadActive);
+    b.Bool(1, false);
+    b.PutGlobal(1, kGReady);
+    b.Num(1, 0.0f);
+    b.PutGlobal(1, kGPhase);
+
+    b.NewTable(0);
+    b.PutGlobal(0, kGForms);
+    for (size_t i = 0; i < kUltimatePairs.size(); ++i) {
+      b.Num(1, static_cast<float>(i + 1));
+      b.Num(2, static_cast<float>(kUltimatePairs[i].second));
+      b.PutIndex(0, 1, 2);
+    }
+    b.Num(1, 1.0f);
+    b.PutGlobal(1, kGLoadNext);
+    b.CallGlobal(kFnLoadNext);
+    b.Label("end");
+    b.Return();
+    out.push_back({DsCrc32Lower(kFnLoad), 0u, b.Finish()});
+  }
+
+  // 3. UaUltLoadNext(): streams 1 Ultimate characterFile + attack desc pair at a time.
+  {
+    VmBuilder b;
+    b.GetGlobal(0, kGLoadNext);
+    b.Num(1, 6.0f);
+    b.BinOp(0x12u, 2, 0, 1);  // <
+    b.JumpIfFalse(2, "end");
+
+    b.Num(1, 1.0f);
+    b.BinOp(0x0Au, 1, 0, 1);
+    b.PutGlobal(1, kGLoadNext);
+
+    b.Num(1, 2.0f);
+    b.PutGlobal(1, kGPairPending);
+
+    b.GetGlobal(3, kGForms);
+    b.GetIndex(4, 3, 0);
+    b.GetGlobal(5, "gFormData");
+    b.GetIndex(6, 5, 4);
+
+    b.GetGlobal(7, 0xF3D407B1u);
+    b.CallMethod(7, "getcurrentmission", {7}, 8);
+    b.GetGlobal(9, kFnLoaded);
+
+    b.GetGlobal(10, 0x0BFBFD2Du);
+    b.GetField(11, 6, "characterFile");
+    b.CallMethod(8, 0xBC35779Cu, {8, 10, 11, 9});
+
+    b.GetGlobal(10, 0x79C61E79u);
+    b.GetField(11, 6, 0x7FB535F8u);
+    b.CallMethod(8, 0x1A7328ABu, {8, 10, 11, 9});
+
+    b.Label("end");
+    b.Return();
+    out.push_back({DsCrc32Lower(kFnLoadNext), 0u, b.Finish()});
+  }
+
+  // 4. UaUltLoaded(result): completion callback for each streamed resource.
+  {
+    VmBuilder b;
+    b.GetGlobal(1, kGLoadActive);
+    b.JumpIfFalse(1, "end");
+    b.GetGlobal(1, kGLoadPending);
+    b.Num(2, 0.0f);
+    b.BinOp(0x13u, 3, 1, 2);  // >
+    b.JumpIfFalse(3, "end");
+
+    b.Num(2, 1.0f);
+    b.BinOp(0x0Bu, 1, 1, 2);  // -
+    b.PutGlobal(1, kGLoadPending);
+
+    b.GetGlobal(1, kGOwnsGate);
+    b.JumpIfFalse(1, "pair");
+    b.CallGlobal(0x27D93546u, {0});
+
+    b.Label("pair");
+    b.GetGlobal(1, kGPairPending);
+    b.Num(2, 1.0f);
+    b.BinOp(0x0Bu, 1, 1, 2);
+    b.PutGlobal(1, kGPairPending);
+
+    b.Num(2, 0.0f);
+    b.BinOp(0x10u, 3, 1, 2);  // == 0
+    b.JumpIfFalse(3, "end");
+
+    b.GetGlobal(1, kGLoadPending);
+    b.BinOp(0x10u, 3, 1, 2);
+    b.JumpIfFalse(3, "next");
+    b.Bool(1, true);
+    b.PutGlobal(1, kGReady);
+    b.Jump("end");
+
+    b.Label("next");
+    b.CallGlobal(kFnLoadNext);
+    b.Label("end");
+    b.Return();
+    out.push_back({DsCrc32Lower(kFnLoaded), 1u, b.Finish()});
+  }
+
+  // 5. UaUltUnload(): clean teardown when leaving a level.
+  {
+    VmBuilder b;
+    b.GetGlobal(0, kGLoadActive);
+    b.JumpIfFalse(0, "clear");
+
+    b.GetGlobal(1, 0xF3D407B1u);
+    b.CallMethod(1, "getcurrentmission", {1}, 2);
+    b.GetGlobal(3, kGForms);
+    b.GetGlobal(4, "gFormData");
+    b.GetGlobal(5, kGLoadNext);
+
+    for (size_t i = 1; i <= kUltimatePairs.size(); ++i) {
+      b.Num(6, static_cast<float>(i));
+      b.BinOp(0x12u, 7, 6, 5);  // i < load_next
+      b.JumpIfFalse(7, "clear");
+      b.GetIndex(7, 3, 6);
+      b.GetIndex(8, 4, 7);
+
+      b.GetGlobal(9, 0x93ACA275u);
+      b.GetField(10, 8, "character");
+      b.CallMethod(9, "removecharacter", {9, 10});
+
+      b.GetGlobal(9, 0x0BFBFD2Du);
+      b.GetField(10, 8, "characterFile");
+      b.Bool(11, true);
+      b.CallMethod(2, "unloaddata", {2, 9, 10, 11});
+
+      b.GetGlobal(9, 0x79C61E79u);
+      b.GetField(10, 8, 0x7FB535F8u);
+      b.CallMethod(2, "unloaddesc", {2, 9, 10});
+    }
+
+    b.Label("clear");
+    for (std::string_view g :
+         {kGLoadActive, kGLoadNext, kGLoadPending, kGPairPending, kGForms, kGOwnsGate, kGReady,
+          kGTarget, kGRemaining, kGCooldown}) {
+      b.Nil(0);
+      b.PutGlobal(0, g);
+    }
+    b.Num(0, 0.0f);
+    b.PutGlobal(0, kGPhase);
+    b.Return();
+    out.push_back({DsCrc32Lower(kFnUnload), 0u, b.Finish()});
+  }
+
+  // 6. UaUltFlash(): plays the standard green transformation flash at the player's position.
+  {
+    VmBuilder b;
+    b.GetGlobal(0, "player");
+    b.JumpIfFalse(0, "end");
+    b.CallMethod(0, "position", {0}, 1);
+    b.GetField(2, 1, 0xFBDB2615u);
+    b.Num(3, 0.5f);
+    b.BinOp(0x0Au, 2, 2, 3);
+    b.PutField(1, 0xFBDB2615u, 2);
+
+    b.GetGlobal(0, 0xAF1306DEu);
+    b.JumpIfFalse(0, "end");
+    b.HashConst(2, 0xB90FFDC1u);
+    b.Bool(3, false);
+    b.CallMethod(0, "createfromrominstance", {0, 2, 1, 3}, 4);
+    b.JumpIfFalse(4, "end");
+    b.CallMethod(4, "release", {4});
+    b.Label("end");
+    b.Return();
+    out.push_back({DsCrc32Lower(kFnFlash), 0u, b.Finish()});
+  }
+
+  // 7. UaUltReturnBen(): computes proportional recharge and returns to Ben.
+  {
+    VmBuilder b;
+    b.GetGlobal(0, kGPhase);
+    b.Num(1, 2.0f);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "end");
+
+    b.GetGlobal(0, "gCurrentCharacter");
+    b.GetGlobal(1, kGTarget);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "end");
+
+    // used = clamp(60 - remaining, 0, 60); cooldown = clamp(used / 3, 0, 20)
+    b.Num(0, kActiveDurationSec);
+    b.GetGlobal(1, kGRemaining);
+    b.BinOp(0x0Bu, 3, 0, 1);
+    b.Num(4, 0.0f);
+    b.BinOp(0x13u, 2, 3, 4);
+    b.JumpIfFalse(2, "clamp_zero");
+    b.Jump("clamp_hi");
+    b.Label("clamp_zero");
+    b.Num(3, 0.0f);
+    b.Label("clamp_hi");
+    b.BinOp(0x13u, 2, 3, 0);
+    b.JumpIfFalse(2, "scale");
+    b.Num(3, kActiveDurationSec);
+    b.Label("scale");
+    b.Num(4, kRechargeDurationSec / kActiveDurationSec);
+    b.BinOp(0x0Cu, 3, 3, 4);
+    b.Num(5, kRechargeDurationSec);
+    b.BinOp(0x13u, 2, 3, 5);
+    b.JumpIfFalse(2, "store_cd");
+    b.Num(3, kRechargeDurationSec);
+    b.Label("store_cd");
+    b.PutGlobal(3, kGCooldown);
+
+    b.Num(1, 3.0f);
+    b.PutGlobal(1, kGPhase);
+    b.GetGlobal(7, "switch_character_cb");
+    b.CallGlobal(0xF02A2526u, {7});
+    b.Label("end");
+    b.Return();
+    out.push_back({DsCrc32Lower(kFnReturnBen), 0u, b.Finish()});
+  }
+
+  // 8. UaUltRequest(): transforms current normal alien into its matching Ultimate.
+  {
+    VmBuilder b;
+    b.GetGlobal(0, kBridgeUltEnabledId);
+    b.Num(1, 1.0f);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "end");
+
+    b.GetGlobal(0, kGReady);
+    b.JumpIfFalse(0, "end");
+    b.GetGlobal(0, kGPhase);
+    b.Num(1, 0.0f);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "end");
+
+    // Busy / loading guards
+    for (uint32_t flag : {0x597A958Au, 0xC16EF1C4u}) {
+      const std::string lbl = "clear_" + std::to_string(flag);
+      b.GetGlobal(0, flag);
+      b.JumpIfFalse(0, lbl);
+      b.Jump("end");
+      b.Label(lbl);
+    }
+
+    b.Nil(3);
+    b.GetGlobal(0, "gCurrentCharacter");
+    for (const auto& [normal_id, ult_id] : kUltimatePairs) {
+      const std::string next_lbl = "next_" + std::to_string(normal_id);
+      b.Num(1, static_cast<float>(normal_id));
+      b.BinOp(0x10u, 2, 0, 1);
+      b.JumpIfFalse(2, next_lbl);
+      b.Num(3, static_cast<float>(ult_id));
+      b.Jump("matched");
+      b.Label(next_lbl);
+    }
+    b.Jump("end");
+
+    b.Label("matched");
+    b.PutGlobal(3, kGTarget);
+    b.PutGlobal(0, 0xF495406Au);
+    b.Num(1, 1.0f);
+    b.PutGlobal(1, kGPhase);
+    b.CallGlobal("switch_to_ultimate");
+    b.CallGlobal(kFnFlash);
+    b.Label("end");
+    b.Return();
+    out.push_back({DsCrc32Lower(kFnRequest), 0u, b.Finish()});
+  }
+
+  // 9. UaUltUpdate(): runs every gameplay frame after switch_form_update's built-in guards.
+  {
+    VmBuilder b;
+    b.CallGlobal(kFnInitBridge);
+    // Always consume button edge even if dead/disabled so stale clicks don't fire later.
+    b.GetGlobal(15, kBridgeUltButtonId);
+
+    b.GetGlobal(1, "player");
+    b.JumpIfFalse(1, "end");
+    b.CallMethod(1, "person", {1}, 2);
+    b.JumpIfFalse(2, "end");
+    b.CallMethod(2, "isdead", {2}, 3);
+    b.JumpIfFalse(3, "alive");
+    b.Num(1, 0.0f);
+    b.PutGlobal(1, kGPhase);
+    b.PutGlobal(1, kGRemaining);
+    b.Nil(1);
+    b.PutGlobal(1, kGTarget);
+    b.Jump("end");
+
+    b.Label("alive");
+    b.CallGlobal(kFnLoad);
+
+    // Phase state advancement
+    b.GetGlobal(0, kGPhase);
+
+    // Phase 1 (activating): wait until gCurrentCharacter == target and busy flags clear
+    b.Num(1, 1.0f);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "chk_phase3");
+    b.GetGlobal(3, "gCurrentCharacter");
+    b.GetGlobal(4, kGTarget);
+    b.BinOp(0x10u, 2, 3, 4);
+    b.JumpIfFalse(2, "after_advance");
+    for (uint32_t flag : {0x597A958Au, 0xC16EF1C4u}) {
+      const std::string lbl = "act_ok_" + std::to_string(flag);
+      b.GetGlobal(3, flag);
+      b.JumpIfFalse(3, lbl);
+      b.Jump("after_advance");
+      b.Label(lbl);
+    }
+    b.Num(3, 2.0f);
+    b.PutGlobal(3, kGPhase);
+    b.Num(3, kActiveDurationSec);
+    b.PutGlobal(3, kGRemaining);
+    b.Jump("after_advance");
+
+    // Phase 3 (returning): wait until gCurrentCharacter == Ben (17) and busy flags clear
+    b.Label("chk_phase3");
+    b.Num(1, 3.0f);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "chk_timed");
+    b.GetGlobal(3, "gCurrentCharacter");
+    b.Num(4, kBenFormId);
+    b.BinOp(0x10u, 2, 3, 4);
+    b.JumpIfFalse(2, "after_advance");
+    for (uint32_t flag : {0x597A958Au, 0xC16EF1C4u}) {
+      const std::string lbl = "ret_ok_" + std::to_string(flag);
+      b.GetGlobal(3, flag);
+      b.JumpIfFalse(3, lbl);
+      b.Jump("after_advance");
+      b.Label(lbl);
+    }
+    b.Num(3, 4.0f);
+    b.PutGlobal(3, kGPhase);
+    b.GetGlobal(3, kGCooldown);
+    b.PutGlobal(3, kGRemaining);
+    b.Jump("after_advance");
+
+    // Phase 2 (active) or Phase 4 (recharging)
+    b.Label("chk_timed");
+    b.Num(1, 2.0f);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "chk_phase4");
+    b.GetGlobal(3, "gCurrentCharacter");
+    b.GetGlobal(4, kGTarget);
+    b.BinOp(0x10u, 2, 3, 4);
+    b.JumpIfFalse(2, "reset_phase");
+    b.Jump("tick_timer");
+
+    b.Label("chk_phase4");
+    b.Num(1, 4.0f);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "after_advance");
+    b.GetGlobal(3, "gCurrentCharacter");
+    b.Num(4, kBenFormId);
+    b.BinOp(0x10u, 2, 3, 4);
+    b.JumpIfFalse(2, "reset_phase");
+
+    b.Label("tick_timer");
+    b.GetGlobal(5, kBridgeUltDeltaId);
+    b.Num(6, 0.0f);
+    b.BinOp(0x13u, 2, 5, 6);  // dt > 0
+    b.JumpIfFalse(2, "update_meter");
+    b.GetGlobal(3, kGRemaining);
+    b.BinOp(0x0Bu, 3, 3, 5);  // remaining -= dt
+    b.BinOp(0x13u, 2, 3, 6);  // > 0
+    b.JumpIfFalse(2, "timer_expired");
+    b.PutGlobal(3, kGRemaining);
+    b.Jump("update_meter");
+
+    b.Label("timer_expired");
+    b.PutGlobal(6, kGRemaining);
+    b.Num(1, 2.0f);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "recharge_done");
+    b.CallGlobal(kFnReturnBen);
+    b.Jump("after_advance");
+
+    b.Label("recharge_done");
+    b.Num(1, 0.0f);
+    b.PutGlobal(1, kGPhase);
+    b.Nil(1);
+    b.PutGlobal(1, kGTarget);
+    b.Jump("after_advance");
+
+    b.Label("reset_phase");
+    b.Num(1, 0.0f);
+    b.PutGlobal(1, kGPhase);
+    b.PutGlobal(1, kGRemaining);
+    b.Nil(1);
+    b.PutGlobal(1, kGTarget);
+    b.Jump("after_advance");
+
+    // Sync original energy bar during phase 2 (drain) and phase 4 (refill)
+    b.Label("update_meter");
+    b.GetGlobal(0, kGPhase);
+    b.Num(1, 2.0f);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "meter_cd");
+    b.Num(3, 1.0f / kActiveDurationSec);
+    b.Jump("meter_apply");
+    b.Label("meter_cd");
+    b.Num(1, 4.0f);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "after_advance");
+    b.Num(3, -1.0f / kRechargeDurationSec);
+    b.Label("meter_apply");
+    b.GetGlobal(4, kGRemaining);
+    b.BinOp(0x0Cu, 4, 4, 3);
+    b.Num(1, 4.0f);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "meter_set");
+    b.Num(1, 1.0f);
+    b.BinOp(0x0Au, 4, 4, 1);
+    b.Label("meter_set");
+    b.GetGlobal(5, "player");
+    b.JumpIfFalse(5, "after_advance");
+    b.CallMethod(5, "person", {5}, 6);
+    b.JumpIfFalse(6, "after_advance");
+    b.CallMethod(6, "getmaxenergy", {6}, 7);
+    b.BinOp(0x0Cu, 7, 7, 4);
+    b.CallMethod(6, "setenergy", {6, 7});
+
+    // Handle L3 / F button trigger
+    b.Label("after_advance");
+    b.Num(1, 1.0f);
+    b.BinOp(0x10u, 2, 15, 1);
+    b.JumpIfFalse(2, "end");
+
+    b.GetGlobal(0, kGPhase);
+    b.Num(1, 2.0f);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "try_activate");
+    b.CallGlobal(kFnReturnBen);
+    b.Jump("end");
+
+    b.Label("try_activate");
+    b.CallGlobal(kFnRequest);
+    b.Label("end");
+    b.Return();
+    out.push_back({DsCrc32Lower(kFnUpdate), 0u, b.Finish()});
+  }
+
+  return out;
+}
+
+}  // namespace
+
+bool PatchGlobalsDsForUltimateAnytime(const std::vector<uint8_t>& original_ds,
+                                      std::vector<uint8_t>& out_patched) {
+  out_patched.clear();
+  if (original_ds.size() < 8u || ReadBE32(original_ds.data()) != kDsMagic) {
+    REXLOG_WARN("UltimateAnytime: globals.ds magic mismatch");
+    return false;
+  }
+
+  const uint32_t rec_count = ReadBE32(original_ds.data() + 4u);
+  size_t pos = 8u;
+  std::vector<DsRecord> recs;
+  recs.reserve(rec_count + 16u);
+
+  for (uint32_t i = 0; i < rec_count; ++i) {
+    if (pos + 12u > original_ds.size()) {
+      return false;
+    }
+    DsRecord rec;
+    rec.id = ReadBE32(original_ds.data() + pos);
+    rec.argc = ReadBE32(original_ds.data() + pos + 4u);
+    const uint32_t wcnt = ReadBE32(original_ds.data() + pos + 8u);
+    pos += 12u;
+    if (pos + static_cast<size_t>(wcnt) * 4u > original_ds.size()) {
+      return false;
+    }
+    rec.words.resize(wcnt);
+    for (uint32_t w = 0; w < wcnt; ++w) {
+      rec.words[w] = ReadBE32(original_ds.data() + pos + static_cast<size_t>(w) * 4u);
+    }
+    pos += static_cast<size_t>(wcnt) * 4u;
+    recs.push_back(std::move(rec));
+  }
+
+  const uint32_t id_update = DsCrc32Lower("switch_form_update");
+  const uint32_t id_destroy = DsCrc32Lower("destroy_form_switching");
+  constexpr uint32_t id_load = 0xAAC6A726u;
+
+  bool hooked_update = false;
+  bool hooked_destroy = false;
+  bool hooked_load = false;
+
+  for (auto& rec : recs) {
+    if (rec.id == id_update) {
+      hooked_update = InsertZeroArgCallAt(rec.words, 34u, DsCrc32Lower("UaUltUpdate"));
+    } else if (rec.id == id_destroy) {
+      hooked_destroy = InsertZeroArgCallAt(rec.words, 0u, DsCrc32Lower("UaUltUnload"));
+    } else if (rec.id == id_load) {
+      hooked_load = InsertZeroArgCallAt(rec.words, 87u, DsCrc32Lower("UaUltLoad"));
+    }
+  }
+
+  if (!hooked_update || !hooked_destroy || !hooked_load) {
+    REXLOG_WARN("UltimateAnytime: failed to hook globals.ds (update={} destroy={} load={})",
+                hooked_update, hooked_destroy, hooked_load);
+    return false;
+  }
+
+  auto added = BuildUltimateAnytimeRecords();
+  for (auto& rec : added) {
+    recs.push_back(std::move(rec));
+  }
+
+  out_patched.reserve(original_ds.size() + 8192u);
+  AppendBE32(out_patched, kDsMagic);
+  AppendBE32(out_patched, static_cast<uint32_t>(recs.size()));
+  for (const auto& rec : recs) {
+    AppendBE32(out_patched, rec.id);
+    AppendBE32(out_patched, rec.argc);
+    AppendBE32(out_patched, static_cast<uint32_t>(rec.words.size()));
+    for (uint32_t w : rec.words) {
+      AppendBE32(out_patched, w);
+    }
+  }
+
+  REXLOG_INFO("UltimateAnytime: patched globals.ds in memory ({} -> {} records, {} -> {} bytes)",
+              rec_count, recs.size(), original_ds.size(), out_patched.size());
+  return true;
+}
+
+}  // namespace cosmic

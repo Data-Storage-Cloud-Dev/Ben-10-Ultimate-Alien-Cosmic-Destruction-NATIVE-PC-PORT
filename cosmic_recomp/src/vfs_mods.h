@@ -17,8 +17,10 @@ std::vector<rex::filesystem::MountSource> BuildModVfsOverlays(
     const std::filesystem::path& mods_dir, const std::vector<std::string>& enabled_mods);
 
 // Creates a read-only IFileSystemProvider over game_root supporting optional opening logo video
-// skipping (fmv/*.wmv) and non-destructive in-memory texture recoloring (Ben jacket & Omnitrix).
+// skipping (fmv/*.wmv), non-destructive in-memory texture recoloring (Ben jacket & Omnitrix),
+// and in-memory globals.ds patching for Ultimate Anytime (L3 / F).
 std::shared_ptr<rex::filesystem::IFileSystemProvider> CreateCosmicGameProvider(
-    const std::filesystem::path& game_root, bool skip_intro, const CustomColorsConfig& colors);
+    const std::filesystem::path& game_root, bool skip_intro, const CustomColorsConfig& colors,
+    bool ultimate_anytime);
 
 }  // namespace cosmic
