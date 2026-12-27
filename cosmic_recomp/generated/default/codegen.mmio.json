@@ -1,0 +1,154 @@
+{
+  "declared": [],
+  "guarded": [
+    {
+      "access": "write",
+      "address": "0x82481EB8",
+      "function": "0x82481E38",
+      "reason": "eieio"
+    },
+    {
+      "access": "read",
+      "address": "0x82490460",
+      "function": "0x82490458",
+      "reason": "offset"
+    },
+    {
+      "access": "write",
+      "address": "0x82490470",
+      "function": "0x82490468",
+      "reason": "offset"
+    },
+    {
+      "access": "write",
+      "address": "0x824992DC",
+      "function": "0x82499248",
+      "reason": "offset"
+    },
+    {
+      "access": "write",
+      "address": "0x824994AC",
+      "function": "0x82499448",
+      "reason": "offset"
+    },
+    {
+      "access": "write",
+      "address": "0x82499728",
+      "function": "0x82499630",
+      "reason": "offset"
+    },
+    {
+      "access": "write",
+      "address": "0x8249FC3C",
+      "function": "0x8249FB60",
+      "reason": "offset"
+    },
+    {
+      "access": "write",
+      "address": "0x824A0494",
+      "function": "0x824A0388",
+      "reason": "offset"
+    },
+    {
+      "access": "write",
+      "address": "0x824A05E4",
+      "function": "0x824A04F8",
+      "reason": "offset"
+    }
+  ],
+  "matched": [
+    {
+      "access": "read",
+      "address": "0x824817A0",
+      "block": "GPU",
+      "function": "0x82481728",
+      "target": "0x7FC86544"
+    },
+    {
+      "access": "write",
+      "address": "0x8248220C",
+      "block": "GPU",
+      "function": "0x82482010",
+      "target": "0x7FC80714"
+    },
+    {
+      "access": "write",
+      "address": "0x8248ABE4",
+      "block": "GPU",
+      "function": "0x8248AB50",
+      "target": "0x7FC86110"
+    },
+    {
+      "access": "write",
+      "address": "0x8248ADE0",
+      "block": "GPU",
+      "function": "0x8248AC68",
+      "target": "0x7FC86110"
+    },
+    {
+      "access": "write",
+      "address": "0x82490CC0",
+      "block": "GPU",
+      "function": "0x82490CB8",
+      "target": "0x7FC83214"
+    },
+    {
+      "access": "write",
+      "address": "0x82490CCC",
+      "block": "GPU",
+      "function": "0x82490CB8",
+      "target": "0x7FC83408"
+    },
+    {
+      "access": "read",
+      "address": "0x82499184",
+      "block": "APU",
+      "function": "0x82499178",
+      "target": "0x7FEA1800"
+    },
+    {
+      "access": "read",
+      "address": "0x82499510",
+      "block": "APU",
+      "function": "0x824994E0",
+      "target": "0x7FEA1818"
+    },
+    {
+      "access": "write",
+      "address": "0x82499C1C",
+      "block": "APU",
+      "function": "0x82499BB8",
+      "target": "0x7FEA1804"
+    },
+    {
+      "access": "write",
+      "address": "0x82499C30",
+      "block": "APU",
+      "function": "0x82499BB8",
+      "target": "0x7FEA1804"
+    },
+    {
+      "access": "read",
+      "address": "0x8249FB0C",
+      "block": "APU",
+      "function": "0x8249FB00",
+      "target": "0x7FEA1800"
+    },
+    {
+      "access": "write",
+      "address": "0x824A03B4",
+      "block": "APU",
+      "function": "0x824A0388",
+      "target": "0x7FEA1804"
+    },
+    {
+      "access": "write",
+      "address": "0x824A04D0",
+      "block": "APU",
+      "function": "0x824A0388",
+      "target": "0x7FEA1804"
+    }
+  ],
+  "unserved": [],
+  "unsupported": []
+}

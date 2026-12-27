@@ -1,0 +1,80 @@
+# ==============================================================================
+# Copyright / Proprietary Xbox 360 Game Assets (NEVER commit!)
+# ==============================================================================
+iso/
+extracted/
+*.iso
+*.ISO
+*.xex
+*.XEX
+*.xcp
+*.XCP
+*.xma
+*.XMA
+*.wmv
+*.WMV
+*.bik
+*.BIK
+*.xmv
+*.XMV
+*.pak
+*.PAK
+*.arc
+*.ARC
+*.vpk
+*.VPK
+*.nxe
+nxeart
+system.cnf
+$SystemUpdate/
+
+# ==============================================================================
+# Local ReXGlue SDK, Builds, Runtime Data & Mods
+# ==============================================================================
+rexglue-sdk*/
+build/
+out/
+dist/
+cmake-build-*/
+cosmic_recomp/out/
+launcher/out/
+cosmic_recomp-*/
+
+saves/
+saves_backup/
+update/
+logs/
+mods/
+config.json
+gamecontrollerdb.txt
+
+# Compiled binaries & archives
+*.exe
+*.dll
+*.lib
+*.a
+*.so
+*.dylib
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exp
+*.pch
+*.zip
+*.7z
+*.rar
+*.tar.gz
+*.log
+*.dmp
+*.mdmp
+
+# OS & Editor clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+.vscode/
+.idea/

@@ -1,0 +1,243 @@
+name: Build Ben 10 Cosmic Destruction (Windows x64 Release)
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  REXGLUE_VERSION: "0.16.1"
+  LLVM_VERSION: "22.1.8"
+
+jobs:
+  build-win-amd64:
+    name: Build Release (win-amd64)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Ninja, CMake and LLVM ${{ env.LLVM_VERSION }}
+        shell: pwsh
+        run: |
+          choco install ninja -y
+          if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
+            choco install cmake -y
+          }
+
+          $installer = "LLVM-$env:LLVM_VERSION-win64.exe"
+          $llvmUrl = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$env:LLVM_VERSION/$installer"
+          Write-Host "Downloading $llvmUrl ..."
+          Invoke-WebRequest -Uri $llvmUrl -OutFile "$env:RUNNER_TEMP\$installer"
+          $proc = Start-Process -FilePath "$env:RUNNER_TEMP\$installer" -ArgumentList "/S", "/D=C:\Program Files\LLVM" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) {
+            throw "LLVM $env:LLVM_VERSION installer failed with exit code $($proc.ExitCode)"
+          }
+
+          $llvmBin = "C:\Program Files\LLVM\bin"
+          $llvmBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & (Join-Path $llvmBin "clang++.exe") --version
+          cmake --version
+          ninja --version
+
+      - name: Download ReXGlue SDK ${{ env.REXGLUE_VERSION }} (win-amd64)
+        shell: pwsh
+        run: |
+          $zipName = "rexglue-sdk-$env:REXGLUE_VERSION-win-amd64.zip"
+          $sdkUrl = "https://github.com/rexglue/rexglue-sdk/releases/download/v$env:REXGLUE_VERSION/$zipName"
+          $zipPath = Join-Path $env:RUNNER_TEMP $zipName
+          $sdkDir = Join-Path $env:RUNNER_TEMP "rexglue-sdk"
+
+          Write-Host "Downloading $sdkUrl ..."
+          Invoke-WebRequest -Uri $sdkUrl -OutFile $zipPath
+          New-Item -ItemType Directory -Force -Path $sdkDir | Out-Null
+          7z x $zipPath "-o$sdkDir" -y | Out-Null
+
+          $sdkPrefix = Join-Path $sdkDir "win-amd64"
+          if (-not (Test-Path (Join-Path $sdkPrefix "lib\cmake\rexglue\rexglueConfig.cmake"))) {
+            throw "rexglueConfig.cmake not found under $sdkPrefix"
+          }
+          "REXGLUE_SDK_PREFIX=$($sdkPrefix -replace '\\', '/')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "SDK extracted to $sdkPrefix"
+
+      - name: Configure cosmic_recomp (win-amd64)
+        shell: pwsh
+        working-directory: cosmic_recomp
+        run: |
+          $env:PATH = "C:\Program Files\LLVM\bin;$env:PATH"
+          cmake --preset win-amd64 `
+            -DCMAKE_PREFIX_PATH="$env:REXGLUE_SDK_PREFIX" `
+            -DCOSMIC_USE_PREGENERATED=ON `
+            -DCMAKE_C_COMPILER="C:/Program Files/LLVM/bin/clang.exe" `
+            -DCMAKE_CXX_COMPILER="C:/Program Files/LLVM/bin/clang++.exe"
+
+      - name: Build cosmic_recomp Release (win-amd64)
+        shell: pwsh
+        working-directory: cosmic_recomp
+        run: |
+          $env:PATH = "C:\Program Files\LLVM\bin;$env:PATH"
+          cmake --build --preset win-amd64-release --parallel
+
+      - name: Configure and Build CosmicLauncher Release (win-amd64)
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\Program Files\LLVM\bin;$env:PATH"
+          cmake -S launcher -B launcher/out/build/win-amd64 -G "Ninja" `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER="C:/Program Files/LLVM/bin/clang.exe" `
+            -DCMAKE_CXX_COMPILER="C:/Program Files/LLVM/bin/clang++.exe"
+          cmake --build launcher/out/build/win-amd64 --parallel
+
+      - name: Stage Release bundle and create ZIP package
+        shell: pwsh
+        run: |
+          $releaseDir = "cosmic_recomp\out\build\win-amd64\Release"
+          $launcherExe = "launcher\out\build\win-amd64\CosmicLauncher.exe"
+          $stageDir = "dist\cosmic_recomp-win-amd64-release"
+          $zipPath = "dist\cosmic_recomp-win-amd64-release.zip"
+
+          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $stageDir "extracted") | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $stageDir "mods") | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $stageDir "update") | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $stageDir "saves") | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $stageDir "logs") | Out-Null
+
+          if (-not (Test-Path (Join-Path $releaseDir "cosmic_recomp.exe"))) {
+            throw "cosmic_recomp.exe was not produced in $releaseDir"
+          }
+          if (-not (Test-Path $launcherExe)) {
+            throw "CosmicLauncher.exe was not produced at $launcherExe"
+          }
+
+          Copy-Item $launcherExe -Destination $stageDir -Force
+          Copy-Item (Join-Path $releaseDir "*.exe") -Destination $stageDir -Force
+          Copy-Item (Join-Path $releaseDir "*.dll") -Destination $stageDir -Force
+          if (Test-Path "README.md") {
+            Copy-Item "README.md" -Destination $stageDir -Force
+          }
+
+          $controllerDbUrl = "https://raw.githubusercontent.com/mdqinc/SDL_GameControllerDB/master/gamecontrollerdb.txt"
+          $controllerDbPath = Join-Path $stageDir "gamecontrollerdb.txt"
+          Write-Host "Downloading SDL GameControllerDB from $controllerDbUrl ..."
+          Invoke-WebRequest -Uri $controllerDbUrl -OutFile $controllerDbPath
+          if (-not (Test-Path $controllerDbPath) -or ((Get-Item $controllerDbPath).Length -lt 1024)) {
+            throw "Failed to download a valid gamecontrollerdb.txt"
+          }
+
+          @'
+          {
+            "game_root": "./extracted",
+            "saves_dir": "./saves",
+            "mods_dir": "./mods",
+            "resolution": "1080p",
+            "resolution_scale": 1,
+            "window_mode": "borderless",
+            "fullscreen": true,
+            "vsync": true,
+            "unlock_fps": false,
+            "log_level": "normal",
+            "gpu_adapter": -1,
+            "gpu_driver": "d3d12",
+            "fast_gpu_mode": true,
+            "skip_intro": false,
+            "show_overlay": false,
+            "overlay_position": "top_left",
+            "enabled_mods": [],
+            "mnk_mode": true,
+            "mnk_mouse": false,
+            "mnk_sensitivity_pct": 100
+          }
+          '@ | Set-Content -Path (Join-Path $stageDir "config.json") -Encoding utf8
+
+          @'
+          Coloque aqui os arquivos extraidos da sua copia legal do jogo
+          "Ben 10 Ultimate Alien: Cosmic Destruction" (Xbox 360), garantindo
+          que "default.xex" fique diretamente dentro desta pasta:
+
+            extracted\default.xex
+
+          Depois basta abrir o "CosmicLauncher.exe" na pasta raiz.
+          '@ | Set-Content -Path (Join-Path $stageDir "extracted\README.txt") -Encoding utf8
+
+          @'
+          Coloque aqui subpastas de mods (ex.: mods\meu_mod\global\...) com um
+          mod.json opcional. Ative e ordene os mods pela aba "Mods" do CosmicLauncher.
+          '@ | Set-Content -Path (Join-Path $stageDir "mods\README.txt") -Encoding utf8
+
+          @'
+          Pasta opcional para Title Updates (montada automaticamente como UPDATE:\).
+          Mantenha vazia se nao estiver usando Title Updates.
+          '@ | Set-Content -Path (Join-Path $stageDir "update\README.txt") -Encoding utf8
+
+          @'
+          Esta pasta armazena os saves, perfis e caches locais gerados pelo jogo.
+          '@ | Set-Content -Path (Join-Path $stageDir "saves\README.txt") -Encoding utf8
+
+          @'
+          Logs da sessao atual sao gravados automaticamente em "latest.log".
+          As ultimas 5 execucoes anteriores sao mantidas em "log_YYYYMMDD_HHMMSS.log".
+          '@ | Set-Content -Path (Join-Path $stageDir "logs\README.txt") -Encoding utf8
+
+          if (Test-Path $zipPath) {
+            Remove-Item $zipPath -Force
+          }
+          7z a -tzip $zipPath ".\$stageDir\*" | Out-Null
+          if (-not (Test-Path $zipPath)) {
+            throw "Failed to create release archive $zipPath"
+          }
+
+          Write-Host "=== Staged package contents ==="
+          Get-ChildItem $stageDir -Recurse | Select-Object FullName, @{N='MB';E={if ($_.PSIsContainer) { '' } else { [math]::Round($_.Length/1MB,2) }}} | Format-Table -AutoSize
+          Get-Item $zipPath | Select-Object Name, @{N='MB';E={[math]::Round($_.Length/1MB,2)}} | Format-Table -AutoSize
+
+      - name: Upload Release artifact (Actions)
+        uses: actions/upload-artifact@v4
+        with:
+          name: cosmic_recomp-win-amd64-release
+          path: dist/cosmic_recomp-win-amd64-release/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Update floating latest tag (branch builds)
+        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f latest "$env:TARGET_SHA"
+          git push -f origin refs/tags/latest
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}"
+          name: "${{ startsWith(github.ref, 'refs/tags/v') && format('Ben 10 Cosmic Destruction {0} (Windows x64)', github.ref_name) || 'Ben 10 Ultimate Alien: Cosmic Destruction — Latest Windows x64 Build' }}"
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          make_latest: ${{ startsWith(github.ref, 'refs/tags/v') && 'true' || 'false' }}
+          generate_release_notes: true
+          body: |
+            Build Windows x64 Release do **Ben 10 Ultimate Alien: Cosmic Destruction** (ReXGlue SDK ${{ env.REXGLUE_VERSION }}) com `CosmicLauncher.exe`, `cosmic_recomp.exe` e `gamecontrollerdb.txt`.
+
+            - **Commit:** `${{ github.sha }}`
+            - **Como usar:** extraia `cosmic_recomp-win-amd64-release.zip`, coloque os arquivos extraídos do jogo (`default.xex`) em `extracted/` e abra `CosmicLauncher.exe`.
+          files: |
+            dist/cosmic_recomp-win-amd64-release.zip
