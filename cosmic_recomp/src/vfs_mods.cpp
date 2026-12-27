@@ -390,7 +390,7 @@ class MemoryFileReader final : public rex::filesystem::IFileReader {
     const size_t to_copy =
         static_cast<size_t>(std::min<rex::u64>(buffer.size(), bytes_->size() - offset));
     std::memcpy(buffer.data(), bytes_->data() + offset, to_copy);
-    return rex::Ok<size_t>(to_copy);
+    return rex::Ok<size_t>(static_cast<size_t>(to_copy));
   }
 
  private:
