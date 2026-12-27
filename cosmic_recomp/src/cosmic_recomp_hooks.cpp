@@ -109,6 +109,19 @@ extern "C" void sub_82239138(PPCContext& __restrict ctx, u8* base) {
                     FloatToGuestBits(cosmic::gameplay::ConsumeL3Edge() ? 1.0f : 0.0f));
     } else if (key == cosmic::kBridgeUltDeltaId) {
       REX_STORE_U32(slot + 4u, FloatToGuestBits(cosmic::gameplay::ConsumeFrameDeltaSec()));
+    } else if (key == cosmic::kBridgeUltInfTimeId) {
+      REX_STORE_U32(slot + 4u,
+                    FloatToGuestBits(cosmic::gameplay::IsUltimateInfiniteTime() ? 1.0f : 0.0f));
+    } else if (key == cosmic::kBridgeUltNoCooldownId) {
+      REX_STORE_U32(slot + 4u,
+                    FloatToGuestBits(cosmic::gameplay::IsUltimateNoCooldown() ? 1.0f : 0.0f));
+    } else if (key == cosmic::kBridgeInfEnergyId) {
+      REX_STORE_U32(slot + 4u,
+                    FloatToGuestBits(cosmic::gameplay::IsInfiniteEnergy() ? 1.0f : 0.0f));
+    } else if (key == cosmic::kBridgeGodModeId) {
+      REX_STORE_U32(slot + 4u, FloatToGuestBits(cosmic::gameplay::IsGodMode() ? 1.0f : 0.0f));
+    } else if (key == cosmic::kBridgeHardcoreId) {
+      REX_STORE_U32(slot + 4u, FloatToGuestBits(cosmic::gameplay::IsHardcoreMode() ? 1.0f : 0.0f));
     }
   }
 }

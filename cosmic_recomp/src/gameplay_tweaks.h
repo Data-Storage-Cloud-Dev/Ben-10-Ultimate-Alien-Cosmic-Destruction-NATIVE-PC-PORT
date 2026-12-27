@@ -10,6 +10,11 @@ namespace cosmic::gameplay {
 inline std::atomic<int> g_fov_offset{0};
 inline std::atomic<bool> g_show_hud{true};
 inline std::atomic<bool> g_ultimate_anytime{false};
+inline std::atomic<bool> g_ultimate_infinite_time{false};
+inline std::atomic<bool> g_ultimate_no_cooldown{false};
+inline std::atomic<bool> g_infinite_energy{false};
+inline std::atomic<bool> g_god_mode{false};
+inline std::atomic<bool> g_hardcore_mode{false};
 inline std::atomic<bool> g_l3_prev_down{false};
 inline std::atomic<bool> g_l3_edge_pending{false};
 inline std::atomic<int64_t> g_last_dt_ns{0};
@@ -43,6 +48,25 @@ inline void SetUltimateAnytime(bool enabled) {
 inline bool IsUltimateAnytimeEnabled() {
   return g_ultimate_anytime.load(std::memory_order_relaxed);
 }
+
+inline void SetGameplayMods(bool ult_inf_time, bool ult_no_cd, bool inf_energy, bool god_mode,
+                            bool hardcore) {
+  g_ultimate_infinite_time.store(ult_inf_time, std::memory_order_relaxed);
+  g_ultimate_no_cooldown.store(ult_no_cd, std::memory_order_relaxed);
+  g_infinite_energy.store(inf_energy, std::memory_order_relaxed);
+  g_god_mode.store(god_mode, std::memory_order_relaxed);
+  g_hardcore_mode.store(hardcore, std::memory_order_relaxed);
+}
+
+inline bool IsUltimateInfiniteTime() {
+  return g_ultimate_infinite_time.load(std::memory_order_relaxed);
+}
+inline bool IsUltimateNoCooldown() {
+  return g_ultimate_no_cooldown.load(std::memory_order_relaxed);
+}
+inline bool IsInfiniteEnergy() { return g_infinite_energy.load(std::memory_order_relaxed); }
+inline bool IsGodMode() { return g_god_mode.load(std::memory_order_relaxed); }
+inline bool IsHardcoreMode() { return g_hardcore_mode.load(std::memory_order_relaxed); }
 
 inline void ObserveL3Button(bool down) {
   const bool prev = g_l3_prev_down.exchange(down, std::memory_order_relaxed);

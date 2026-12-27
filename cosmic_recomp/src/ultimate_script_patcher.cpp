@@ -296,6 +296,7 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
   constexpr std::string_view kFnFlash = "UaUltFlash";
   constexpr std::string_view kFnReturnBen = "UaUltReturnBen";
   constexpr std::string_view kFnRequest = "UaUltRequest";
+  constexpr std::string_view kFnGameplayMods = "UaGameplayMods";
   constexpr std::string_view kFnUpdate = "UaUltUpdate";
 
   std::vector<DsRecord> out;
@@ -313,6 +314,11 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
     b.PutField(28, kBridgeUltEnabledId, 1);
     b.PutField(28, kBridgeUltButtonId, 1);
     b.PutField(28, kBridgeUltDeltaId, 1);
+    b.PutField(28, kBridgeUltInfTimeId, 1);
+    b.PutField(28, kBridgeUltNoCooldownId, 1);
+    b.PutField(28, kBridgeInfEnergyId, 1);
+    b.PutField(28, kBridgeGodModeId, 1);
+    b.PutField(28, kBridgeHardcoreId, 1);
     b.PutGlobal(28, kGBridge);
     b.Label("done");
     b.Return();
@@ -558,6 +564,14 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
     b.JumpIfFalse(2, "store_cd");
     b.Num(3, kRechargeDurationSec);
     b.Label("store_cd");
+    // Instant recharge override when ultimate_no_cooldown is active
+    b.GetGlobal(28, kGBridge);
+    b.GetField(4, 28, kBridgeUltNoCooldownId);
+    b.Num(5, 1.0f);
+    b.BinOp(0x10u, 2, 4, 5);
+    b.JumpIfFalse(2, "write_cd");
+    b.Num(3, 0.0f);
+    b.Label("write_cd");
     b.PutGlobal(3, kGCooldown);
 
     b.Num(1, 3.0f);
@@ -619,6 +633,53 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
     out.push_back({DsCrc32Lower(kFnRequest), 0u, b.Finish()});
   }
 
+  // 8b. UaGameplayMods(): applies Infinite Energy, God Mode (Training), and Hardcore (50% HP cap).
+  {
+    VmBuilder b;
+    b.GetGlobal(28, kGBridge);
+    b.JumpIfFalse(28, "end");
+    b.GetGlobal(5, "player");
+    b.JumpIfFalse(5, "end");
+    b.CallMethod(5, "person", {5}, 6);
+    b.JumpIfFalse(6, "end");
+
+    // Infinite Energy
+    b.GetField(0, 28, kBridgeInfEnergyId);
+    b.Num(1, 1.0f);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "chk_god");
+    b.CallMethod(6, "getmaxenergy", {6}, 7);
+    b.CallMethod(6, "setenergy", {6, 7});
+
+    // God Mode (Training: keep health at max)
+    b.Label("chk_god");
+    b.GetField(0, 28, kBridgeGodModeId);
+    b.Num(1, 1.0f);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "chk_hardcore");
+    b.CallMethod(6, "getmaxhealth", {6}, 7);
+    b.CallMethod(6, "sethealth", {6, 7});
+    b.Jump("end");
+
+    // Hardcore Mode (cap effective health to 50% of max)
+    b.Label("chk_hardcore");
+    b.GetField(0, 28, kBridgeHardcoreId);
+    b.Num(1, 1.0f);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "end");
+    b.CallMethod(6, "getmaxhealth", {6}, 7);
+    b.Num(3, 0.5f);
+    b.BinOp(0x0Cu, 7, 7, 3);  // cap = max * 0.5
+    b.CallMethod(6, "gethealth", {6}, 8);
+    b.BinOp(0x13u, 2, 8, 7);  // if health > cap
+    b.JumpIfFalse(2, "end");
+    b.CallMethod(6, "sethealth", {6, 7});
+
+    b.Label("end");
+    b.Return();
+    out.push_back({DsCrc32Lower(kFnGameplayMods), 0u, b.Finish()});
+  }
+
   // 9. UaUltUpdate(): runs every gameplay frame after switch_form_update's built-in guards.
   {
     VmBuilder b;
@@ -642,6 +703,7 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
 
     b.Label("alive");
     b.CallGlobal(kFnLoad);
+    b.CallGlobal(kFnGameplayMods);
 
     // Phase state advancement
     b.GetGlobal(0, kGPhase);
@@ -710,6 +772,18 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
     b.JumpIfFalse(2, "reset_phase");
 
     b.Label("tick_timer");
+    // Infinite Ultimate time: when in phase 2 and ultimate_infinite_time == 1, skip draining timer.
+    b.Num(1, 2.0f);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "do_tick_dt");
+    b.GetGlobal(28, kGBridge);
+    b.GetField(4, 28, kBridgeUltInfTimeId);
+    b.Num(1, 1.0f);
+    b.BinOp(0x10u, 2, 4, 1);
+    b.JumpIfFalse(2, "do_tick_dt");
+    b.Jump("update_meter");
+
+    b.Label("do_tick_dt");
     b.GetGlobal(28, kGBridge);
     b.GetField(5, 28, kBridgeUltDeltaId);
     b.Num(6, 0.0f);

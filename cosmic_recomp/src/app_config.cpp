@@ -575,6 +575,11 @@ bool LoadAppConfig(const std::filesystem::path& config_path, AppConfig& out_cfg,
   read_int("fov_offset", cfg.fov_offset);
   read_bool("show_hud", cfg.show_hud);
   read_bool("ultimate_anytime", cfg.ultimate_anytime);
+  read_bool("ultimate_infinite_time", cfg.ultimate_infinite_time);
+  read_bool("ultimate_no_cooldown", cfg.ultimate_no_cooldown);
+  read_bool("infinite_energy", cfg.infinite_energy);
+  read_bool("god_mode", cfg.god_mode);
+  read_bool("hardcore_mode", cfg.hardcore_mode);
 
   read_bool("custom_colors_enabled", cfg.colors.enabled);
   read_int("ben_jacket_r", cfg.colors.jacket_r);
@@ -672,6 +677,11 @@ bool SaveAppConfig(const std::filesystem::path& config_path, const AppConfig& in
   write_int("fov_offset", cfg.fov_offset);
   write_bool("show_hud", cfg.show_hud);
   write_bool("ultimate_anytime", cfg.ultimate_anytime);
+  write_bool("ultimate_infinite_time", cfg.ultimate_infinite_time);
+  write_bool("ultimate_no_cooldown", cfg.ultimate_no_cooldown);
+  write_bool("infinite_energy", cfg.infinite_energy);
+  write_bool("god_mode", cfg.god_mode);
+  write_bool("hardcore_mode", cfg.hardcore_mode);
 
   write_bool("custom_colors_enabled", cfg.colors.enabled);
   write_int("ben_jacket_r", cfg.colors.jacket_r);

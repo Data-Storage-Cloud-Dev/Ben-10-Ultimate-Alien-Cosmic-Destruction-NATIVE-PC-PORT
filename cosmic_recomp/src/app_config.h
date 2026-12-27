@@ -74,9 +74,14 @@ struct AppConfig {
   std::string overlay_position = "top_left";  // "top_left", "top_right"
 
   // Gameplay & Camera QoL
-  int fov_offset = 0;            // -20..+30 degrees added to vertical gameplay FOV
-  bool show_hud = true;          // false hides gameplay HUD (UI layer 17); F8 toggles live
-  bool ultimate_anytime = false; // L3 / F transforms compatible aliens into Ultimate for up to 60s
+  int fov_offset = 0;                   // -20..+30 degrees added to vertical gameplay FOV
+  bool show_hud = true;                 // false hides gameplay HUD (UI layer 17); F8 toggles live
+  bool ultimate_anytime = false;        // L3 / F transforms compatible aliens into Ultimate for up to 60s
+  bool ultimate_infinite_time = false;  // keeps Ultimate active indefinitely until L3 / F is pressed again
+  bool ultimate_no_cooldown = false;    // skips 20s recharge after returning from Ultimate
+  bool infinite_energy = false;         // keeps Omnitrix / special energy bar full
+  bool god_mode = false;                // Training mode: keeps player health at maximum
+  bool hardcore_mode = false;           // Challenge mode: caps max effective player health at 50%
 
   // Non-destructive Runtime Color Customizer (Ben jacket & Omnitrix/Ultimatrix)
   CustomColorsConfig colors;
