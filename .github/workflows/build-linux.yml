@@ -29,6 +29,14 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Resolve version tag
+        id: ver
+        shell: bash
+        run: |
+          cmake_ver="$(grep -oE 'COSMIC_BUILD_VERSION="[0-9]+\.[0-9]+\.[0-9]+"' cosmic_recomp/CMakeLists.txt | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          tag="v${cmake_ver:-0.1.0}"
+          echo "release_tag=${tag}" >> "$GITHUB_OUTPUT"
+
       - name: Install Clang 20, lld-20, GCC 13 libstdc++, Ninja, CMake and SDL3/Vulkan deps
         shell: bash
         env:
@@ -50,10 +58,6 @@ jobs:
             exit 1
           fi
           echo "REXGLUE_GCC_INSTALL_DIR=$gcc_dir" >> "$GITHUB_ENV"
-          clang++-20 --version
-          ld.lld-20 --version
-          cmake --version
-          ninja --version
 
       - name: Download ReXGlue SDK ${{ env.REXGLUE_VERSION }} (linux-amd64)
         shell: bash
@@ -62,13 +66,11 @@ jobs:
           sdk_url="https://github.com/rexglue/rexglue-sdk/releases/download/v${REXGLUE_VERSION}/${zip_name}"
           sdk_dir="${RUNNER_TEMP}/rexglue-sdk"
           mkdir -p "$sdk_dir"
-          echo "Downloading $sdk_url ..."
-          curl -fSL -o "${RUNNER_TEMP}/${zip_name}" "$sdk_url"
+          curl -fSL --retry 3 --retry-delay 5 -o "${RUNNER_TEMP}/${zip_name}" "$sdk_url"
           unzip -q "${RUNNER_TEMP}/${zip_name}" -d "$sdk_dir"
           sdk_prefix="${sdk_dir}/linux-amd64"
           if [ ! -f "${sdk_prefix}/lib/cmake/rexglue/rexglueConfig.cmake" ]; then
             echo "error: rexglueConfig.cmake not found under $sdk_prefix" >&2
-            find "$sdk_dir" -maxdepth 4
             exit 1
           fi
           echo "REXGLUE_SDK_PREFIX=$sdk_prefix" >> "$GITHUB_ENV"
@@ -91,20 +93,17 @@ jobs:
         run: |
           cmake --build --preset linux-amd64-release --parallel
 
-      - name: Stage Linux x64 / Steam Deck bundle and create tar.gz
+      - name: Stage Linux x64 bundle and create tar.gz
         shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.ver.outputs.release_tag }}
         run: |
           release_dir="cosmic_recomp/out/build/linux-amd64/Release"
-          stage_dir="dist/cosmic_recomp-linux-amd64-release"
-          archive_path="dist/cosmic_recomp-linux-amd64-release.tar.gz"
+          folder_name="cosmic_recomp-${RELEASE_TAG}-linux-x64"
+          stage_dir="dist/${folder_name}"
+          archive_path="dist/${folder_name}.tar.gz"
 
           mkdir -p "$stage_dir/extracted" "$stage_dir/mods" "$stage_dir/update" "$stage_dir/saves" "$stage_dir/logs"
-
-          if [ ! -f "$release_dir/cosmic_recomp" ]; then
-            echo "error: cosmic_recomp binary not found in $release_dir" >&2
-            ls -la "$release_dir"
-            exit 1
-          fi
 
           cp -a "$release_dir/cosmic_recomp" "$stage_dir/"
           cp -a "$release_dir"/*.so* "$stage_dir/" 2>/dev/null || true
@@ -117,10 +116,10 @@ jobs:
             cp README.md "$stage_dir/"
           fi
 
-          curl -fSL -o "$stage_dir/gamecontrollerdb.txt" \
+          curl -fSL --retry 3 --retry-delay 5 -o "$stage_dir/gamecontrollerdb.txt" \
             "https://raw.githubusercontent.com/mdqinc/SDL_GameControllerDB/master/gamecontrollerdb.txt"
 
-          sed 's/^          //' > "$stage_dir/launch.sh" << 'EOF'
+          cat > "$stage_dir/launch.sh" << 'EOF'
           #!/usr/bin/env bash
           set -euo pipefail
           DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -130,7 +129,7 @@ jobs:
           EOF
           chmod +x "$stage_dir/launch.sh"
 
-          sed 's/^          //' > "$stage_dir/config.json" << 'EOF'
+          cat > "$stage_dir/config.json" << 'EOF'
           {
             "game_root": "./extracted",
             "saves_dir": "./saves",
@@ -155,7 +154,7 @@ jobs:
           }
           EOF
 
-          sed 's/^          //' > "$stage_dir/extracted/README.txt" << 'EOF'
+          cat > "$stage_dir/extracted/README.txt" << 'EOF'
           Coloque aqui os arquivos extraidos da sua copia legal do jogo
           "Ben 10 Ultimate Alien: Cosmic Destruction" (Xbox 360), garantindo que "default.xex" fique em:
 
@@ -169,41 +168,19 @@ jobs:
           echo "Pasta de saves e cache de shaders Vulkan." > "$stage_dir/saves/README.txt"
           echo "Logs gravados em logs/latest.log." > "$stage_dir/logs/README.txt"
 
-          tar -czf "$archive_path" -C dist "cosmic_recomp-linux-amd64-release"
+          tar -czf "$archive_path" -C dist "$folder_name"
           ls -lh "$archive_path"
 
-      - name: Upload Linux Release artifact (Actions)
-        uses: actions/upload-artifact@v4
-        with:
-          name: cosmic_recomp-linux-amd64-release
-          path: dist/cosmic_recomp-linux-amd64-release.tar.gz
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Update floating linux-latest tag
+      - name: Upload Linux asset to versioned Release
         if: github.event_name != 'pull_request'
         shell: bash
         env:
-          TARGET_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.ver.outputs.release_tag }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -f linux-latest "$TARGET_SHA"
-          git push -f origin refs/tags/linux-latest
-
-      - name: Publish Linux Pre-Release
-        if: github.event_name != 'pull_request'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: "linux-latest"
-          name: "Ben 10 Ultimate Alien: Cosmic Destruction — Linux x64 / Steam Deck Build"
-          prerelease: true
-          make_latest: false
-          generate_release_notes: true
-          body: |
-            Build nativo **Linux x64 / Steam Deck** do **Ben 10 Ultimate Alien: Cosmic Destruction** (ReXGlue SDK ${{ env.REXGLUE_VERSION }}, Vulkan + SDL3).
-
-            - **Branch:** `linux` | **Commit:** `${{ github.sha }}`
-            - **Como usar:** extraia `cosmic_recomp-linux-amd64-release.tar.gz`, coloque `default.xex` e assets em `extracted/` e execute `./launch.sh`.
-          files: |
-            dist/cosmic_recomp-linux-amd64-release.tar.gz
+          asset="dist/cosmic_recomp-${RELEASE_TAG}-linux-x64.tar.gz"
+          if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$asset" --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "$RELEASE_TAG" "$asset" --repo "${{ github.repository }}" --title "Ben 10 Ultimate Alien: Cosmic Destruction ${RELEASE_TAG} (Windows / Linux / Android)" --notes "Release ${RELEASE_TAG} — asset Linux x64 atualizado pela branch \`linux\`."
+          fi
