@@ -55,8 +55,6 @@ jobs:
 
           yes | "$SDKMANAGER" --licenses >/dev/null || true
 
-          # ReXGlue SDK 0.16.1 requires Clang 20+ (provided by Android NDK r29+).
-          # Fall back to the highest available NDK package if 29.x is listed under another patch.
           NDK_PKG="$("$SDKMANAGER" --list | grep -oE 'ndk;29\.[0-9]+\.[0-9]+' | sort -V | tail -n 1 || true)"
           if [ -z "$NDK_PKG" ]; then
             NDK_PKG="$("$SDKMANAGER" --list | grep -oE 'ndk;[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n 1)"
@@ -115,22 +113,22 @@ jobs:
           cp "$apk_file" "$stage_dir/cosmic_recomp-arm64-v8a-debug.apk"
           cp "$so_file" "$stage_dir/"
 
-          cat > "$stage_dir/README_ANDROID.txt" << 'EOF'
-Ben 10 Ultimate Alien: Cosmic Destruction — Android ARM64 (arm64-v8a) Experimental Build
+          sed 's/^          //' > "$stage_dir/README_ANDROID.txt" << 'EOF'
+          Ben 10 Ultimate Alien: Cosmic Destruction — Android ARM64 (arm64-v8a) Experimental Build
 
-Package ID : dev.ben10recomp.cosmicdestruction
-Game Root  : /sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files/extracted/default.xex
-Saves Root : /sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files/saves/
-Mods Root  : /sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files/mods/
-Logs File  : /sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files/logs/latest.log
+          Package ID : dev.ben10recomp.cosmicdestruction
+          Game Root  : /sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files/extracted/default.xex
+          Saves Root : /sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files/saves/
+          Mods Root  : /sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files/mods/
+          Logs File  : /sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files/logs/latest.log
 
-Instrucoes:
-1. Instale cosmic_recomp-arm64-v8a-debug.apk no dispositivo Android ARM64 (Vulkan 1.1+ / Android 14+).
-2. Abra o app uma vez para criar a pasta de dados externa.
-3. Copie os arquivos extraidos da sua copia legal do jogo (incluindo default.xex) para:
-   /sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files/extracted/
-4. Conecte um controle Bluetooth/USB (SDL3) e inicie o app novamente.
-EOF
+          Instrucoes:
+          1. Instale cosmic_recomp-arm64-v8a-debug.apk no dispositivo Android ARM64 (Vulkan 1.1+ / Android 14+).
+          2. Abra o app uma vez para criar a pasta de dados externa.
+          3. Copie os arquivos extraidos da sua copia legal do jogo (incluindo default.xex) para:
+             /sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files/extracted/
+          4. Conecte um controle Bluetooth/USB (SDL3) e inicie o app novamente.
+          EOF
           ls -lh "$stage_dir"
 
       - name: Upload Android Experimental APK artifact (Actions)
