@@ -4,6 +4,7 @@
 #include <array>
 #include <cctype>
 #include <chrono>
+#include <cstdlib>
 #include <ctime>
 #include <fstream>
 #include <iomanip>
@@ -399,6 +400,13 @@ std::filesystem::path GetExecutableDir() {
     }
     buf.resize(buf.size() * 2);
   }
+#elif defined(__ANDROID__)
+  // ReXActivity sets XDG_DATA_HOME to Context.getExternalFilesDir(null)
+  // (/sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files).
+  if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg != nullptr && xdg[0] != '\0') {
+    return std::filesystem::path(xdg);
+  }
+  return std::filesystem::path("/sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files");
 #else
   std::error_code ec;
   auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
@@ -468,8 +476,12 @@ void NormalizeConfig(AppConfig& cfg) {
     cfg.gpu_adapter = -1;
   }
 
+#ifdef _WIN32
   std::string gd = ToLowerAscii(cfg.gpu_driver);
   cfg.gpu_driver = (gd == "vulkan") ? "vulkan" : "d3d12";
+#else
+  cfg.gpu_driver = "vulkan";
+#endif
 
   std::string op = ToLowerAscii(cfg.overlay_position);
   cfg.overlay_position = (op == "top_right") ? "top_right" : "top_left";

@@ -26,6 +26,11 @@
 #include <dxgi.h>
 #include <windows.h>
 #endif
+#if defined(__ANDROID__) || defined(__linux__)
+#include <sys/utsname.h>
+#include <thread>
+#include <unistd.h>
+#endif
 
 #ifndef COSMIC_BUILD_VERSION
 #define COSMIC_BUILD_VERSION "0.1.0"
@@ -312,6 +317,26 @@ SystemInfo CollectSystemInfo() {
               }
               return a.dxgi_index < b.dxgi_index;
             });
+#elif defined(__ANDROID__)
+  {
+    struct utsname uts{};
+    if (uname(&uts) == 0) {
+      info.os_version = std::format("Android ARM64 (Linux {} {})", uts.release, uts.machine);
+    } else {
+      info.os_version = "Android ARM64 (arm64-v8a)";
+    }
+    info.logical_cores = std::thread::hardware_concurrency();
+    const long pages = sysconf(_SC_PHYS_PAGES);
+    const long page_size = sysconf(_SC_PAGE_SIZE);
+    if (pages > 0 && page_size > 0) {
+      info.total_ram_mb = (static_cast<uint64_t>(pages) * static_cast<uint64_t>(page_size)) /
+                          (1024ull * 1024ull);
+    }
+    GpuAdapterInfo gpu;
+    gpu.dxgi_index = 0;
+    gpu.name = "Android Vulkan GPU (arm64-v8a)";
+    info.gpus.push_back(std::move(gpu));
+  }
 #else
   info.os_version = "Non-Windows";
 #endif

@@ -1,0 +1,142 @@
+name: Build Ben 10 Cosmic Destruction (Android ARM64 Experimental APK)
+
+on:
+  push:
+    branches:
+      - android
+  pull_request:
+    branches:
+      - android
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  REXGLUE_VERSION: "0.16.1"
+
+jobs:
+  build-android-arm64:
+    name: Build APK (android-arm64 / arm64-v8a)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install build tools, Android SDK platform 34, and Android NDK (Clang 20+)
+        shell: bash
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build git curl unzip python3
+
+          ANDROID_SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_HOME="$ANDROID_SDK_ROOT"
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+
+          SDKMANAGER="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "error: sdkmanager not found in $ANDROID_SDK_ROOT" >&2
+            exit 1
+          fi
+
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+
+          # ReXGlue SDK 0.16.1 requires Clang 20+ (provided by Android NDK r29+).
+          # Fall back to the highest available NDK package if 29.x is listed under another patch.
+          NDK_PKG="$("$SDKMANAGER" --list | grep -oE 'ndk;29\.[0-9]+\.[0-9]+' | sort -V | tail -n 1 || true)"
+          if [ -z "$NDK_PKG" ]; then
+            NDK_PKG="$("$SDKMANAGER" --list | grep -oE 'ndk;[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n 1)"
+          fi
+          echo "Selected Android NDK package: $NDK_PKG"
+          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0" "$NDK_PKG"
+
+          NDK_VER="${NDK_PKG#ndk;}"
+          NDK_DIR="$ANDROID_SDK_ROOT/ndk/$NDK_VER"
+          if [ ! -f "$NDK_DIR/build/cmake/android.toolchain.cmake" ]; then
+            echo "error: android.toolchain.cmake missing in $NDK_DIR" >&2
+            exit 1
+          fi
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version
+
+      - name: Clone ReXGlue SDK v${{ env.REXGLUE_VERSION }} (for Android ARM64 cross-compile)
+        shell: bash
+        run: |
+          sdk_src="${RUNNER_TEMP}/rexglue-sdk"
+          git clone --depth 1 --branch "v${REXGLUE_VERSION}" --recurse-submodules --shallow-submodules \
+            https://github.com/rexglue/rexglue-sdk.git "$sdk_src"
+          echo "REXGLUE_SDK_SRC=$sdk_src" >> "$GITHUB_ENV"
+
+      - name: Configure cosmic_recomp (android-arm64)
+        shell: bash
+        working-directory: cosmic_recomp
+        run: |
+          cmake --preset android-arm64 \
+            -DREXSDK_DIR="$REXGLUE_SDK_SRC" \
+            -DCOSMIC_USE_PREGENERATED=ON \
+            -DREXGLUE_BUILD_TESTS=OFF \
+            -DREXGLUE_ENABLE_TRACY=OFF
+
+      - name: Build libcosmic_recomp.so and cosmic_recomp_apk (Release, arm64-v8a)
+        shell: bash
+        working-directory: cosmic_recomp
+        run: |
+          cmake --build --preset android-arm64-release --target cosmic_recomp_apk --parallel
+
+      - name: Stage Android ARM64 APK and native library
+        shell: bash
+        run: |
+          build_dir="cosmic_recomp/out/build/android-arm64"
+          stage_dir="dist/cosmic_recomp-android-arm64-experimental"
+          mkdir -p "$stage_dir"
+
+          apk_file="$(find "$build_dir" -name "cosmic_recomp_apk.apk" -type f | head -n 1)"
+          so_file="$(find "$build_dir" -name "libcosmic_recomp.so" -type f | head -n 1)"
+          if [ -z "$apk_file" ] || [ -z "$so_file" ]; then
+            echo "error: expected APK or libcosmic_recomp.so missing in $build_dir" >&2
+            find "$build_dir" -maxdepth 4
+            exit 1
+          fi
+
+          cp "$apk_file" "$stage_dir/cosmic_recomp-arm64-v8a-debug.apk"
+          cp "$so_file" "$stage_dir/"
+
+          cat > "$stage_dir/README_ANDROID.txt" << 'EOF'
+Ben 10 Ultimate Alien: Cosmic Destruction — Android ARM64 (arm64-v8a) Experimental Build
+
+Package ID : dev.ben10recomp.cosmicdestruction
+Game Root  : /sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files/extracted/default.xex
+Saves Root : /sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files/saves/
+Mods Root  : /sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files/mods/
+Logs File  : /sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files/logs/latest.log
+
+Instrucoes:
+1. Instale cosmic_recomp-arm64-v8a-debug.apk no dispositivo Android ARM64 (Vulkan 1.1+ / Android 14+).
+2. Abra o app uma vez para criar a pasta de dados externa.
+3. Copie os arquivos extraidos da sua copia legal do jogo (incluindo default.xex) para:
+   /sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files/extracted/
+4. Conecte um controle Bluetooth/USB (SDL3) e inicie o app novamente.
+EOF
+          ls -lh "$stage_dir"
+
+      - name: Upload Android Experimental APK artifact (Actions)
+        uses: actions/upload-artifact@v4
+        with:
+          name: cosmic_recomp-android-arm64-apk
+          path: dist/cosmic_recomp-android-arm64-experimental/
+          if-no-files-found: error
+          retention-days: 14
