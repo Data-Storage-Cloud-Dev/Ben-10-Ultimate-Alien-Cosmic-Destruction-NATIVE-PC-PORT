@@ -5,10 +5,15 @@
 
 namespace cosmic {
 
-// Native bridge global IDs resolved live by cosmic_recomp_hooks.cpp inside sub_82239138.
+// Native bridge field IDs resolved live by cosmic_recomp_hooks.cpp inside sub_82239138.
 constexpr uint32_t kBridgeUltEnabledId = 0x55A10001u;
 constexpr uint32_t kBridgeUltButtonId = 0x55A10002u;
 constexpr uint32_t kBridgeUltDeltaId = 0x55A10003u;
+constexpr uint32_t kBridgeUltInfTimeId = 0x55A10004u;
+constexpr uint32_t kBridgeUltNoCooldownId = 0x55A10005u;
+constexpr uint32_t kBridgeInfEnergyId = 0x55A10006u;
+constexpr uint32_t kBridgeGodModeId = 0x55A10007u;
+constexpr uint32_t kBridgeHardcoreId = 0x55A10008u;
 
 // Patches extracted/global/scripts/globals.ds in memory to add Ultimate Anytime (L3 / F):
 // - Preloads the 5 Ultimate forms sequentially on mission load without overflowing callback queues.
