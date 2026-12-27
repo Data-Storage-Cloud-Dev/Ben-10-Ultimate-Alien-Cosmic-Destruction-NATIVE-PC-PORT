@@ -1675,6 +1675,110 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         ImGui::EndTabItem();
       }
 
+      // ==================== TAB: PERSONALIZACAO (CORES, FOV & HUD) ====================
+      if (ImGui::BeginTabItem("Personalizacao")) {
+        ImGui::Spacing();
+
+        ImGui::BeginChild("##ColorCustomCard", ImVec2(0, 0),
+                          ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+        ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f),
+                           "Customizador de Cores (Ben & Omnitrix)");
+        ImGui::Separator();
+        ImGui::TextWrapped(
+            "Recolorizacao em tempo real na memoria (0 MB extras em disco, nao altera extracted/). "
+            "Escolha presets prontos ou qualquer cor RGB para a jaqueta do Ben e o nucleo do "
+            "Omnitrix/Ultimatrix.");
+        ImGui::Spacing();
+
+        ImGui::Checkbox("Ativar Cores Personalizadas", &state.config.colors.enabled);
+
+        ImGui::Spacing();
+        ImGui::TextDisabled("Presets Rapidos:");
+        auto apply_color_preset = [&](bool en, int jr, int jg, int jb, int or_, int og, int ob,
+                                      const char* label) {
+          state.config.colors.enabled = en;
+          state.config.colors.jacket_r = jr;
+          state.config.colors.jacket_g = jg;
+          state.config.colors.jacket_b = jb;
+          state.config.colors.omnitrix_r = or_;
+          state.config.colors.omnitrix_g = og;
+          state.config.colors.omnitrix_b = ob;
+          state.SetToast(std::string("Preset de cor aplicado: ") + label, false, now_sec);
+        };
+
+        if (ImGui::Button("Original")) {
+          apply_color_preset(false, 50, 200, 80, 57, 255, 20, "Original (Verde Classico)");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Albedo (Vermelho)")) {
+          apply_color_preset(true, 200, 32, 32, 255, 24, 24, "Albedo (Vermelho)");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Ben 23 (Azul)")) {
+          apply_color_preset(true, 30, 120, 230, 0, 216, 255, "Ben 23 (Azul/Ciano)");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Eon (Roxo)")) {
+          apply_color_preset(true, 120, 40, 200, 200, 60, 255, "Eon (Roxo)");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Dourado Supremo")) {
+          apply_color_preset(true, 42, 42, 42, 255, 210, 40, "Dourado Supremo");
+        }
+
+        ImGui::Spacing();
+        ImGui::BeginDisabled(!state.config.colors.enabled);
+        float jacket_col[3] = {
+            state.config.colors.jacket_r / 255.0f,
+            state.config.colors.jacket_g / 255.0f,
+            state.config.colors.jacket_b / 255.0f,
+        };
+        if (ImGui::ColorEdit3("Cor da Jaqueta / Roupa do Ben", jacket_col)) {
+          state.config.colors.jacket_r = std::clamp(static_cast<int>(jacket_col[0] * 255.0f + 0.5f), 0, 255);
+          state.config.colors.jacket_g = std::clamp(static_cast<int>(jacket_col[1] * 255.0f + 0.5f), 0, 255);
+          state.config.colors.jacket_b = std::clamp(static_cast<int>(jacket_col[2] * 255.0f + 0.5f), 0, 255);
+        }
+
+        float omni_col[3] = {
+            state.config.colors.omnitrix_r / 255.0f,
+            state.config.colors.omnitrix_g / 255.0f,
+            state.config.colors.omnitrix_b / 255.0f,
+        };
+        if (ImGui::ColorEdit3("Cor do Omnitrix / Ultimatrix", omni_col)) {
+          state.config.colors.omnitrix_r = std::clamp(static_cast<int>(omni_col[0] * 255.0f + 0.5f), 0, 255);
+          state.config.colors.omnitrix_g = std::clamp(static_cast<int>(omni_col[1] * 255.0f + 0.5f), 0, 255);
+          state.config.colors.omnitrix_b = std::clamp(static_cast<int>(omni_col[2] * 255.0f + 0.5f), 0, 255);
+        }
+
+        ImGui::Checkbox("Aplicar cor do Omnitrix nos simbolos dos Aliens",
+                        &state.config.colors.recolor_alien_omnitrix);
+        ImGui::EndDisabled();
+        ImGui::EndChild();
+
+        ImGui::Spacing();
+
+        ImGui::BeginChild("##CameraHudCard", ImVec2(0, 0),
+                          ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+        ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f), "Camera, HUD & Estabilidade");
+        ImGui::Separator();
+
+        ImGui::SetNextItemWidth(320.0f);
+        ImGui::SliderInt("Campo de Visao (FOV)", &state.config.fov_offset, -20, 30, "%+d graus");
+        ImGui::SameLine();
+        if (ImGui::Button("Padrao (0)##ResetFov")) {
+          state.config.fov_offset = 0;
+        }
+        ImGui::Checkbox("Exibir HUD durante Gameplay (tecla F8 alterna no jogo)",
+                        &state.config.show_hud);
+        ImGui::Spacing();
+        ImGui::TextDisabled(
+            "Protecoes de estabilidade ativas automaticamente: guarda contra ponteiro invalido na "
+            "VM de scripts (Ampfibian) e guarda contra efeito nulo (Ultimate Swampfire).");
+        ImGui::EndChild();
+
+        ImGui::EndTabItem();
+      }
+
       // ==================== TAB 4: DIAGNOSTICO E LOGS ====================
       if (ImGui::BeginTabItem("Diagnostico & Logs", nullptr, tab3_flags)) {
         ImGui::Spacing();
