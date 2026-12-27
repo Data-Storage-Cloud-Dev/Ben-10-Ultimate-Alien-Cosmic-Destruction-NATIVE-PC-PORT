@@ -32,6 +32,8 @@ void ApplyTitleSetting(rex::SettingsRegistry& settings, std::string_view key,
 void ApplyControlBindings(rex::SettingsRegistry& settings, const cosmic::ControlConfig& c) {
 #ifdef _WIN32
   ApplyTitleSetting(settings, "hid.drivers", "sdl3,xinput");
+#else
+  ApplyTitleSetting(settings, "hid.drivers", "sdl3");
 #endif
   ApplyTitleSetting(settings, "hid.mnk_mode", c.mnk_mode ? "true" : "false");
   ApplyTitleSetting(settings, "hid.mnk_mouse", c.mnk_mouse ? "true" : "false");
@@ -128,7 +130,12 @@ class CosmicRecompApp : public rex::app::TitleApp {
       ApplyTitleSetting(settings, "gpu.anisotropic_override", "2");
     }
 
-    if (config_.gpu_driver == "vulkan") {
+#ifdef _WIN32
+    const bool use_vulkan = (config_.gpu_driver == "vulkan");
+#else
+    const bool use_vulkan = true;
+#endif
+    if (use_vulkan) {
       if (config_.gpu_adapter >= 0) {
         ApplyTitleSetting(settings, "gpu.vulkan.device", std::to_string(config_.gpu_adapter));
       }

@@ -468,8 +468,12 @@ void NormalizeConfig(AppConfig& cfg) {
     cfg.gpu_adapter = -1;
   }
 
+#ifdef _WIN32
   std::string gd = ToLowerAscii(cfg.gpu_driver);
   cfg.gpu_driver = (gd == "vulkan") ? "vulkan" : "d3d12";
+#else
+  cfg.gpu_driver = "vulkan";
+#endif
 
   std::string op = ToLowerAscii(cfg.overlay_position);
   cfg.overlay_position = (op == "top_right") ? "top_right" : "top_left";

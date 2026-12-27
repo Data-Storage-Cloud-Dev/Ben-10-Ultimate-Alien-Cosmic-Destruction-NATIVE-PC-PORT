@@ -19,6 +19,10 @@
 #include <windows.h>
 #include <psapi.h>
 #endif
+#if defined(__linux__)
+#include <fstream>
+#include <sstream>
+#endif
 
 namespace cosmic {
 
@@ -35,6 +39,19 @@ uint64_t QueryProcessRamMb() {
   if (GetProcessMemoryInfo(GetCurrentProcess(),
                            reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc))) {
     return static_cast<uint64_t>(pmc.WorkingSetSize) / (1024ull * 1024ull);
+  }
+#elif defined(__linux__)
+  std::ifstream status("/proc/self/status");
+  std::string line;
+  while (std::getline(status, line)) {
+    if (line.rfind("VmRSS:", 0) == 0) {
+      std::istringstream iss(line.substr(6));
+      uint64_t kb = 0;
+      if (iss >> kb) {
+        return kb / 1024ull;
+      }
+      break;
+    }
   }
 #endif
   return 0;

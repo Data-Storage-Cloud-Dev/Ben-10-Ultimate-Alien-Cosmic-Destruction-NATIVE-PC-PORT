@@ -1,0 +1,209 @@
+name: Build Ben 10 Cosmic Destruction (Linux x64 / Steam Deck)
+
+on:
+  push:
+    branches:
+      - linux
+  pull_request:
+    branches:
+      - linux
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  REXGLUE_VERSION: "0.16.1"
+
+jobs:
+  build-linux-amd64:
+    name: Build Release (linux-amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Clang 20, lld-20, GCC 13 libstdc++, Ninja, CMake and SDL3/Vulkan deps
+        shell: bash
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wget gnupg lsb-release ca-certificates curl unzip tar \
+            cmake ninja-build build-essential g++-13 libstdc++-13-dev \
+            libgtk-3-dev libx11-xcb-dev libxss-dev \
+            libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libdecor-0-dev \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev libvulkan-dev
+          wget -q https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 20
+          sudo apt-get install -y clang-20 lld-20
+          gcc_dir="/usr/lib/gcc/$(g++-13 -dumpmachine)/13"
+          if [ ! -d "$gcc_dir" ]; then
+            echo "error: missing $gcc_dir" >&2
+            exit 1
+          fi
+          echo "REXGLUE_GCC_INSTALL_DIR=$gcc_dir" >> "$GITHUB_ENV"
+          clang++-20 --version
+          ld.lld-20 --version
+          cmake --version
+          ninja --version
+
+      - name: Download ReXGlue SDK ${{ env.REXGLUE_VERSION }} (linux-amd64)
+        shell: bash
+        run: |
+          zip_name="rexglue-sdk-${REXGLUE_VERSION}-linux-amd64.zip"
+          sdk_url="https://github.com/rexglue/rexglue-sdk/releases/download/v${REXGLUE_VERSION}/${zip_name}"
+          sdk_dir="${RUNNER_TEMP}/rexglue-sdk"
+          mkdir -p "$sdk_dir"
+          echo "Downloading $sdk_url ..."
+          curl -fSL -o "${RUNNER_TEMP}/${zip_name}" "$sdk_url"
+          unzip -q "${RUNNER_TEMP}/${zip_name}" -d "$sdk_dir"
+          sdk_prefix="${sdk_dir}/linux-amd64"
+          if [ ! -f "${sdk_prefix}/lib/cmake/rexglue/rexglueConfig.cmake" ]; then
+            echo "error: rexglueConfig.cmake not found under $sdk_prefix" >&2
+            find "$sdk_dir" -maxdepth 4
+            exit 1
+          fi
+          echo "REXGLUE_SDK_PREFIX=$sdk_prefix" >> "$GITHUB_ENV"
+
+      - name: Configure cosmic_recomp (linux-amd64)
+        shell: bash
+        working-directory: cosmic_recomp
+        run: |
+          cmake --preset linux-amd64 \
+            -DCMAKE_PREFIX_PATH="$REXGLUE_SDK_PREFIX" \
+            -DCOSMIC_USE_PREGENERATED=ON \
+            -DCMAKE_C_COMPILER=clang-20 \
+            -DCMAKE_CXX_COMPILER=clang++-20 \
+            -DCMAKE_C_FLAGS="--gcc-install-dir=$REXGLUE_GCC_INSTALL_DIR" \
+            -DCMAKE_CXX_FLAGS="--gcc-install-dir=$REXGLUE_GCC_INSTALL_DIR"
+
+      - name: Build cosmic_recomp Release (linux-amd64)
+        shell: bash
+        working-directory: cosmic_recomp
+        run: |
+          cmake --build --preset linux-amd64-release --parallel
+
+      - name: Stage Linux x64 / Steam Deck bundle and create tar.gz
+        shell: bash
+        run: |
+          release_dir="cosmic_recomp/out/build/linux-amd64/Release"
+          stage_dir="dist/cosmic_recomp-linux-amd64-release"
+          archive_path="dist/cosmic_recomp-linux-amd64-release.tar.gz"
+
+          mkdir -p "$stage_dir/extracted" "$stage_dir/mods" "$stage_dir/update" "$stage_dir/saves" "$stage_dir/logs"
+
+          if [ ! -f "$release_dir/cosmic_recomp" ]; then
+            echo "error: cosmic_recomp binary not found in $release_dir" >&2
+            ls -la "$release_dir"
+            exit 1
+          fi
+
+          cp -a "$release_dir/cosmic_recomp" "$stage_dir/"
+          cp -a "$release_dir"/*.so* "$stage_dir/" 2>/dev/null || true
+          if [ -d "$REXGLUE_SDK_PREFIX/lib" ]; then
+            cp -an "$REXGLUE_SDK_PREFIX/lib"/*.so* "$stage_dir/" 2>/dev/null || true
+          fi
+          chmod +x "$stage_dir/cosmic_recomp"
+
+          if [ -f README.md ]; then
+            cp README.md "$stage_dir/"
+          fi
+
+          curl -fSL -o "$stage_dir/gamecontrollerdb.txt" \
+            "https://raw.githubusercontent.com/mdqinc/SDL_GameControllerDB/master/gamecontrollerdb.txt"
+
+          cat > "$stage_dir/launch.sh" << 'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export LD_LIBRARY_PATH="$DIR:${LD_LIBRARY_PATH:-}"
+export SDL_GAMECONTROLLERCONFIG_FILE="$DIR/gamecontrollerdb.txt"
+exec "$DIR/cosmic_recomp" "$@"
+EOF
+          chmod +x "$stage_dir/launch.sh"
+
+          cat > "$stage_dir/config.json" << 'EOF'
+{
+  "game_root": "./extracted",
+  "saves_dir": "./saves",
+  "mods_dir": "./mods",
+  "resolution": "1080p",
+  "resolution_scale": 1,
+  "window_mode": "borderless",
+  "fullscreen": true,
+  "vsync": true,
+  "unlock_fps": false,
+  "log_level": "normal",
+  "gpu_adapter": -1,
+  "gpu_driver": "vulkan",
+  "fast_gpu_mode": true,
+  "skip_intro": false,
+  "show_overlay": false,
+  "overlay_position": "top_left",
+  "enabled_mods": [],
+  "mnk_mode": true,
+  "mnk_mouse": false,
+  "mnk_sensitivity_pct": 100
+}
+EOF
+
+          cat > "$stage_dir/extracted/README.txt" << 'EOF'
+Coloque aqui os arquivos extraidos da sua copia legal do jogo
+"Ben 10 Ultimate Alien: Cosmic Destruction" (Xbox 360), garantindo que "default.xex" fique em:
+
+  extracted/default.xex
+
+Depois execute ./launch.sh (ou adicione launch.sh como Non-Steam Game no Steam Deck).
+EOF
+
+          echo "Pasta de mods nao-destrutivos (configure enabled_mods em config.json)." > "$stage_dir/mods/README.txt"
+          echo "Pasta opcional para Title Updates (montada como UPDATE:\)." > "$stage_dir/update/README.txt"
+          echo "Pasta de saves e cache de shaders Vulkan." > "$stage_dir/saves/README.txt"
+          echo "Logs gravados em logs/latest.log." > "$stage_dir/logs/README.txt"
+
+          tar -czf "$archive_path" -C dist "cosmic_recomp-linux-amd64-release"
+          ls -lh "$archive_path"
+
+      - name: Upload Linux Release artifact (Actions)
+        uses: actions/upload-artifact@v4
+        with:
+          name: cosmic_recomp-linux-amd64-release
+          path: dist/cosmic_recomp-linux-amd64-release.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Update floating linux-latest tag
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f linux-latest "$TARGET_SHA"
+          git push -f origin refs/tags/linux-latest
+
+      - name: Publish Linux Pre-Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "linux-latest"
+          name: "Ben 10 Ultimate Alien: Cosmic Destruction — Linux x64 / Steam Deck Build"
+          prerelease: true
+          make_latest: false
+          generate_release_notes: true
+          body: |
+            Build nativo **Linux x64 / Steam Deck** do **Ben 10 Ultimate Alien: Cosmic Destruction** (ReXGlue SDK ${{ env.REXGLUE_VERSION }}, Vulkan + SDL3).
+
+            - **Branch:** `linux` | **Commit:** `${{ github.sha }}`
+            - **Como usar:** extraia `cosmic_recomp-linux-amd64-release.tar.gz`, coloque `default.xex` e assets em `extracted/` e execute `./launch.sh`.
+          files: |
+            dist/cosmic_recomp-linux-amd64-release.tar.gz
