@@ -583,6 +583,7 @@ bool LoadAppConfig(const std::filesystem::path& config_path, AppConfig& out_cfg,
   read_int("omnitrix_r", cfg.colors.omnitrix_r);
   read_int("omnitrix_g", cfg.colors.omnitrix_g);
   read_int("omnitrix_b", cfg.colors.omnitrix_b);
+  read_bool("recolor_hud_fx", cfg.colors.recolor_hud_fx);
   read_bool("recolor_alien_omnitrix", cfg.colors.recolor_alien_omnitrix);
 
   if (auto it = values.find("enabled_mods");
@@ -679,6 +680,7 @@ bool SaveAppConfig(const std::filesystem::path& config_path, const AppConfig& in
   write_int("omnitrix_r", cfg.colors.omnitrix_r);
   write_int("omnitrix_g", cfg.colors.omnitrix_g);
   write_int("omnitrix_b", cfg.colors.omnitrix_b);
+  write_bool("recolor_hud_fx", cfg.colors.recolor_hud_fx);
   write_bool("recolor_alien_omnitrix", cfg.colors.recolor_alien_omnitrix);
 
   out << "  \"enabled_mods\": [";
