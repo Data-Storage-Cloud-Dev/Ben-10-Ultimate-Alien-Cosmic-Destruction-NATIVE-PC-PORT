@@ -49,6 +49,7 @@ struct CustomColorsConfig {
   int omnitrix_r = 57;
   int omnitrix_g = 255;
   int omnitrix_b = 20;
+  bool recolor_hud_fx = true;
   bool recolor_alien_omnitrix = true;
 };
 

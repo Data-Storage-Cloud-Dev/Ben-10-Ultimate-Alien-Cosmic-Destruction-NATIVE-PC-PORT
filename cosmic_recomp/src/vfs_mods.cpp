@@ -257,8 +257,14 @@ bool ReadStreamExact(std::ifstream& stream, uint64_t offset, uint8_t* dst, size_
   return static_cast<size_t>(stream.gcount()) == len;
 }
 
+enum class VapsTargetKind {
+  kLevelTex,
+  kGlobalHudFx,
+  kAlienPack,
+};
+
 void CollectTexturePatchesFromVaps(std::ifstream& stream, uint64_t file_size, uint64_t vaps_base,
-                                   bool is_level_tex, const CustomColorsConfig& colors,
+                                   VapsTargetKind target_kind, const CustomColorsConfig& colors,
                                    std::vector<PatchedRegion>& out_patches) {
   if (vaps_base + 48u > file_size) {
     return;
@@ -295,7 +301,7 @@ void CollectTexturePatchesFromVaps(std::ifstream& stream, uint64_t file_size, ui
       const uint32_t etype = ReadBE32(tbl.data() + i * 12u);
       const uint32_t eoff = ReadBE32(tbl.data() + i * 12u + 8u);
       if (etype == 0u) {
-        CollectTexturePatchesFromVaps(stream, file_size, vaps_base + hdr_sz + eoff, is_level_tex,
+        CollectTexturePatchesFromVaps(stream, file_size, vaps_base + hdr_sz + eoff, target_kind,
                                       colors, out_patches);
       }
     }
@@ -310,9 +316,11 @@ void CollectTexturePatchesFromVaps(std::ifstream& stream, uint64_t file_size, ui
                                                   colors.jacket_b, 65.0f, 165.0f, 0.22f, 0.12f);
   const RecolorRule omni_rule = MakeRuleFromRgb(colors.omnitrix_r, colors.omnitrix_g,
                                                 colors.omnitrix_b, 65.0f, 165.0f, 0.20f, 0.12f);
+  const RecolorRule hud_fx_rule = MakeRuleFromRgb(colors.omnitrix_r, colors.omnitrix_g,
+                                                  colors.omnitrix_b, 65.0f, 165.0f, 0.30f, 0.22f);
   const RecolorRule alien_omni_rule = MakeRuleFromRgb(colors.omnitrix_r, colors.omnitrix_g,
-                                                      colors.omnitrix_b, 92.0f, 142.0f, 0.62f,
-                                                      0.60f);
+                                                      colors.omnitrix_b, 72.0f, 155.0f, 0.55f,
+                                                      0.65f);
 
   for (uint32_t i = 0; i < n_ent; ++i) {
     const uint32_t entry_id = ReadBE32(tbl.data() + i * 12u);
@@ -323,13 +331,15 @@ void CollectTexturePatchesFromVaps(std::ifstream& stream, uint64_t file_size, ui
     }
 
     const RecolorRule* active_rule = nullptr;
-    if (is_level_tex) {
+    if (target_kind == VapsTargetKind::kLevelTex) {
       if (entry_id == kBenJacketTexId) {
         active_rule = &jacket_rule;
       } else if (entry_id == kBenOmnitrixTexId) {
         active_rule = &omni_rule;
       }
-    } else if (colors.recolor_alien_omnitrix) {
+    } else if (target_kind == VapsTargetKind::kGlobalHudFx) {
+      active_rule = &hud_fx_rule;
+    } else if (target_kind == VapsTargetKind::kAlienPack && colors.recolor_alien_omnitrix) {
       active_rule = &alien_omni_rule;
     }
 
@@ -516,15 +526,20 @@ class FilteredHostFileProvider final : public rex::filesystem::IFileSystemProvid
 
     std::vector<PatchedRegion> patches;
     if (colors_.enabled) {
-      const bool is_level_tex = EndsWith(key, "_t.xbx");
-      const bool is_alien_pack =
-          colors_.recolor_alien_omnitrix && StartsWith(key, "global\\g_") && EndsWith(key, ".xbx");
-      if (is_level_tex || is_alien_pack) {
-        CollectTexturePatchesFromVaps(in, it->second.stat.size, 0u, is_level_tex, colors_, patches);
-        if (!patches.empty()) {
-          REXLOG_INFO("ColorCustom: applied {} live texture recolor patch(es) to '{}'",
-                      patches.size(), key);
-        }
+      if (EndsWith(key, "_t.xbx")) {
+        CollectTexturePatchesFromVaps(in, it->second.stat.size, 0u, VapsTargetKind::kLevelTex,
+                                      colors_, patches);
+      } else if (colors_.recolor_hud_fx && key == "global\\global.xbx") {
+        CollectTexturePatchesFromVaps(in, it->second.stat.size, 0u, VapsTargetKind::kGlobalHudFx,
+                                      colors_, patches);
+      } else if (colors_.recolor_alien_omnitrix && StartsWith(key, "global\\g_") &&
+                 EndsWith(key, ".xbx")) {
+        CollectTexturePatchesFromVaps(in, it->second.stat.size, 0u, VapsTargetKind::kAlienPack,
+                                      colors_, patches);
+      }
+      if (!patches.empty()) {
+        REXLOG_INFO("ColorCustom: applied {} live texture recolor patch(es) to '{}'",
+                    patches.size(), key);
       }
     }
 
