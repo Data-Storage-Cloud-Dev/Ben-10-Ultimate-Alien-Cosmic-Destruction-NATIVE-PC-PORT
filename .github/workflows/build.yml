@@ -1,4 +1,4 @@
-name: Build Ben 10 Cosmic Destruction (Windows x64 Release)
+name: Release Ben 10 Cosmic Destruction (Windows / Linux / Android)
 
 on:
   push:
@@ -10,6 +10,11 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      version_tag:
+        description: "Optional version tag override (e.g. v0.5.0). Leave empty to auto-detect from CMakeLists.txt."
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -19,12 +24,43 @@ env:
   LLVM_VERSION: "22.1.8"
 
 jobs:
-  build-win-amd64:
-    name: Build Release (win-amd64)
+  prepare:
+    name: Resolve Release Version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      release_tag: ${{ steps.ver.outputs.release_tag }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract version from CMakeLists.txt
+        id: ver
+        shell: bash
+        run: |
+          cmake_ver="$(grep -oE 'COSMIC_BUILD_VERSION="[0-9]+\.[0-9]+\.[0-9]+"' cosmic_recomp/CMakeLists.txt | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          if [ -z "$cmake_ver" ]; then
+            cmake_ver="0.1.0"
+          fi
+          input_tag="${{ github.event.inputs.version_tag }}"
+          if [ -n "$input_tag" ]; then
+            tag="$input_tag"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            tag="${{ github.ref_name }}"
+          else
+            tag="v${cmake_ver}"
+          fi
+          ver="${tag#v}"
+          echo "version=${ver}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release version=${ver}, tag=${tag}"
+
+  build-windows:
+    name: Build Windows x64 (Release)
+    needs: prepare
     runs-on: windows-latest
     timeout-minutes: 90
-    permissions:
-      contents: write
 
     steps:
       - name: Checkout repository
@@ -103,15 +139,18 @@ jobs:
             -DCMAKE_CXX_COMPILER="C:/Program Files/LLVM/bin/clang++.exe"
           cmake --build launcher/out/build/win-amd64 --parallel
 
-      - name: Stage Release bundle and create ZIP package
+      - name: Stage Windows x64 bundle and create ZIP
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
         run: |
           $releaseDir = "cosmic_recomp\out\build\win-amd64\Release"
           $launcherExe = "launcher\out\build\win-amd64\CosmicLauncher.exe"
-          $stageDir = "dist\cosmic_recomp-win-amd64-release"
-          $zipPath = "dist\cosmic_recomp-win-amd64-release.zip"
+          $stageDir = "dist\cosmic_recomp-$env:RELEASE_TAG-windows-x64"
+          $zipPath = "dist\assets\cosmic_recomp-$env:RELEASE_TAG-windows-x64.zip"
 
           New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+          New-Item -ItemType Directory -Force -Path (Split-Path $zipPath -Parent) | Out-Null
           New-Item -ItemType Directory -Force -Path (Join-Path $stageDir "extracted") | Out-Null
           New-Item -ItemType Directory -Force -Path (Join-Path $stageDir "mods") | Out-Null
           New-Item -ItemType Directory -Force -Path (Join-Path $stageDir "update") | Out-Null
@@ -127,17 +166,31 @@ jobs:
 
           Copy-Item $launcherExe -Destination $stageDir -Force
           Copy-Item (Join-Path $releaseDir "*.exe") -Destination $stageDir -Force
-          Copy-Item (Join-Path $releaseDir "*.dll") -Destination $stageDir -Force
+          if (Test-Path (Join-Path $releaseDir "*.dll")) {
+            Copy-Item (Join-Path $releaseDir "*.dll") -Destination $stageDir -Force
+          }
           if (Test-Path "README.md") {
             Copy-Item "README.md" -Destination $stageDir -Force
           }
 
           $controllerDbUrl = "https://raw.githubusercontent.com/mdqinc/SDL_GameControllerDB/master/gamecontrollerdb.txt"
           $controllerDbPath = Join-Path $stageDir "gamecontrollerdb.txt"
-          Write-Host "Downloading SDL GameControllerDB from $controllerDbUrl ..."
-          Invoke-WebRequest -Uri $controllerDbUrl -OutFile $controllerDbPath
-          if (-not (Test-Path $controllerDbPath) -or ((Get-Item $controllerDbPath).Length -lt 1024)) {
-            throw "Failed to download a valid gamecontrollerdb.txt"
+          $downloaded = $false
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            try {
+              Write-Host "Downloading SDL GameControllerDB (attempt $attempt/3) ..."
+              Invoke-WebRequest -Uri $controllerDbUrl -OutFile $controllerDbPath -TimeoutSec 30
+              if ((Test-Path $controllerDbPath) -and ((Get-Item $controllerDbPath).Length -ge 1024)) {
+                $downloaded = $true
+                break
+              }
+            } catch {
+              Write-Warning "Download attempt $attempt failed: $_"
+              Start-Sleep -Seconds 5
+            }
+          }
+          if (-not $downloaded) {
+            throw "Failed to download a valid gamecontrollerdb.txt after 3 attempts"
           }
 
           @'
@@ -167,8 +220,8 @@ jobs:
 
           @'
           Coloque aqui os arquivos extraidos da sua copia legal do jogo
-          "Ben 10 Ultimate Alien: Cosmic Destruction" (Xbox 360), garantindo
-          que "default.xex" fique diretamente dentro desta pasta:
+          "Ben 10 Ultimate Alien: Cosmic Destruction" (Xbox 360), garantindo que
+          "default.xex" fique diretamente dentro desta pasta:
 
             extracted\default.xex
 
@@ -176,8 +229,8 @@ jobs:
           '@ | Set-Content -Path (Join-Path $stageDir "extracted\README.txt") -Encoding utf8
 
           @'
-          Coloque aqui subpastas de mods (ex.: mods\meu_mod\global\...) com um
-          mod.json opcional. Ative e ordene os mods pela aba "Mods" do CosmicLauncher.
+          Coloque aqui subpastas de mods com um mod.json opcional.
+          Ative e ordene os mods pela aba "Mods" do CosmicLauncher.
           '@ | Set-Content -Path (Join-Path $stageDir "mods\README.txt") -Encoding utf8
 
           @'
@@ -202,42 +255,350 @@ jobs:
             throw "Failed to create release archive $zipPath"
           }
 
-          Write-Host "=== Staged package contents ==="
-          Get-ChildItem $stageDir -Recurse | Select-Object FullName, @{N='MB';E={if ($_.PSIsContainer) { '' } else { [math]::Round($_.Length/1MB,2) }}} | Format-Table -AutoSize
           Get-Item $zipPath | Select-Object Name, @{N='MB';E={[math]::Round($_.Length/1MB,2)}} | Format-Table -AutoSize
 
-      - name: Upload Release artifact (Actions)
+      - name: Upload Windows Release Asset
         uses: actions/upload-artifact@v4
         with:
-          name: cosmic_recomp-win-amd64-release
-          path: dist/cosmic_recomp-win-amd64-release/
+          name: release-asset-windows
+          path: dist/assets/*.zip
           if-no-files-found: error
           retention-days: 14
 
-      - name: Update floating latest tag (branch builds)
-        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
+  build-linux:
+    name: Build Linux x64 / Steam Deck (Release)
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout linux branch
+        uses: actions/checkout@v4
+        with:
+          ref: linux
+          fetch-depth: 0
+
+      - name: Install Clang 20, lld-20, GCC 13 libstdc++, Ninja, CMake and SDL3/Vulkan deps
+        shell: bash
         env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wget gnupg lsb-release ca-certificates curl unzip tar \
+            cmake ninja-build build-essential g++-13 libstdc++-13-dev \
+            libgtk-3-dev libx11-xcb-dev libxss-dev \
+            libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libdecor-0-dev \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev libvulkan-dev
+          wget -q https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 20
+          sudo apt-get install -y clang-20 lld-20
+          gcc_dir="/usr/lib/gcc/$(g++-13 -dumpmachine)/13"
+          if [ ! -d "$gcc_dir" ]; then
+            echo "error: missing $gcc_dir" >&2
+            exit 1
+          fi
+          echo "REXGLUE_GCC_INSTALL_DIR=$gcc_dir" >> "$GITHUB_ENV"
+
+      - name: Download ReXGlue SDK ${{ env.REXGLUE_VERSION }} (linux-amd64)
+        shell: bash
+        run: |
+          zip_name="rexglue-sdk-${REXGLUE_VERSION}-linux-amd64.zip"
+          sdk_url="https://github.com/rexglue/rexglue-sdk/releases/download/v${REXGLUE_VERSION}/${zip_name}"
+          sdk_dir="${RUNNER_TEMP}/rexglue-sdk"
+          mkdir -p "$sdk_dir"
+          curl -fSL --retry 3 --retry-delay 5 -o "${RUNNER_TEMP}/${zip_name}" "$sdk_url"
+          unzip -q "${RUNNER_TEMP}/${zip_name}" -d "$sdk_dir"
+          sdk_prefix="${sdk_dir}/linux-amd64"
+          if [ ! -f "${sdk_prefix}/lib/cmake/rexglue/rexglueConfig.cmake" ]; then
+            echo "error: rexglueConfig.cmake not found under $sdk_prefix" >&2
+            exit 1
+          fi
+          echo "REXGLUE_SDK_PREFIX=$sdk_prefix" >> "$GITHUB_ENV"
+
+      - name: Configure cosmic_recomp (linux-amd64)
+        shell: bash
+        working-directory: cosmic_recomp
+        run: |
+          cmake --preset linux-amd64 \
+            -DCMAKE_PREFIX_PATH="$REXGLUE_SDK_PREFIX" \
+            -DCOSMIC_USE_PREGENERATED=ON \
+            -DCMAKE_C_COMPILER=clang-20 \
+            -DCMAKE_CXX_COMPILER=clang++-20 \
+            -DCMAKE_C_FLAGS="--gcc-install-dir=$REXGLUE_GCC_INSTALL_DIR" \
+            -DCMAKE_CXX_FLAGS="--gcc-install-dir=$REXGLUE_GCC_INSTALL_DIR"
+
+      - name: Build cosmic_recomp Release (linux-amd64)
+        shell: bash
+        working-directory: cosmic_recomp
+        run: |
+          cmake --build --preset linux-amd64-release --parallel
+
+      - name: Stage Linux x64 bundle and create tar.gz
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+        run: |
+          release_dir="cosmic_recomp/out/build/linux-amd64/Release"
+          folder_name="cosmic_recomp-${RELEASE_TAG}-linux-x64"
+          stage_dir="dist/${folder_name}"
+          archive_path="dist/assets/${folder_name}.tar.gz"
+
+          mkdir -p "$stage_dir/extracted" "$stage_dir/mods" "$stage_dir/update" "$stage_dir/saves" "$stage_dir/logs" "dist/assets"
+
+          if [ ! -f "$release_dir/cosmic_recomp" ]; then
+            echo "error: cosmic_recomp binary not found in $release_dir" >&2
+            ls -la "$release_dir"
+            exit 1
+          fi
+
+          cp -a "$release_dir/cosmic_recomp" "$stage_dir/"
+          cp -a "$release_dir"/*.so* "$stage_dir/" 2>/dev/null || true
+          if [ -d "$REXGLUE_SDK_PREFIX/lib" ]; then
+            cp -an "$REXGLUE_SDK_PREFIX/lib"/*.so* "$stage_dir/" 2>/dev/null || true
+          fi
+          chmod +x "$stage_dir/cosmic_recomp"
+
+          if [ -f README.md ]; then
+            cp README.md "$stage_dir/"
+          fi
+
+          curl -fSL --retry 3 --retry-delay 5 -o "$stage_dir/gamecontrollerdb.txt" \
+            "https://raw.githubusercontent.com/mdqinc/SDL_GameControllerDB/master/gamecontrollerdb.txt"
+
+          cat > "$stage_dir/launch.sh" << 'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+          export LD_LIBRARY_PATH="$DIR:${LD_LIBRARY_PATH:-}"
+          export SDL_GAMECONTROLLERCONFIG_FILE="$DIR/gamecontrollerdb.txt"
+          exec "$DIR/cosmic_recomp" "$@"
+          EOF
+          chmod +x "$stage_dir/launch.sh"
+
+          cat > "$stage_dir/config.json" << 'EOF'
+          {
+            "game_root": "./extracted",
+            "saves_dir": "./saves",
+            "mods_dir": "./mods",
+            "resolution": "1080p",
+            "resolution_scale": 1,
+            "window_mode": "borderless",
+            "fullscreen": true,
+            "vsync": true,
+            "unlock_fps": false,
+            "log_level": "normal",
+            "gpu_adapter": -1,
+            "gpu_driver": "vulkan",
+            "fast_gpu_mode": true,
+            "skip_intro": false,
+            "show_overlay": false,
+            "overlay_position": "top_left",
+            "enabled_mods": [],
+            "mnk_mode": true,
+            "mnk_mouse": false,
+            "mnk_sensitivity_pct": 100
+          }
+          EOF
+
+          cat > "$stage_dir/extracted/README.txt" << 'EOF'
+          Coloque aqui os arquivos extraidos da sua copia legal do jogo
+          "Ben 10 Ultimate Alien: Cosmic Destruction" (Xbox 360), garantindo que "default.xex" fique em:
+
+            extracted/default.xex
+
+          Depois execute ./launch.sh (ou adicione launch.sh como Non-Steam Game no Steam Deck).
+          EOF
+
+          echo "Pasta de mods nao-destrutivos (configure enabled_mods em config.json)." > "$stage_dir/mods/README.txt"
+          echo "Pasta opcional para Title Updates (montada como UPDATE:\)." > "$stage_dir/update/README.txt"
+          echo "Pasta de saves e cache de shaders Vulkan." > "$stage_dir/saves/README.txt"
+          echo "Logs gravados em logs/latest.log." > "$stage_dir/logs/README.txt"
+
+          tar -czf "$archive_path" -C dist "$folder_name"
+          ls -lh "$archive_path"
+
+      - name: Upload Linux Release Asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-asset-linux
+          path: dist/assets/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  build-android:
+    name: Build Android ARM64 APK (Experimental)
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout android branch
+        uses: actions/checkout@v4
+        with:
+          ref: android
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install build tools, Android SDK platform 34, and Android NDK
+        shell: bash
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build git curl unzip python3
+
+          ANDROID_SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_HOME="$ANDROID_SDK_ROOT"
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+
+          SDKMANAGER="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "error: sdkmanager not found in $ANDROID_SDK_ROOT" >&2
+            exit 1
+          fi
+
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+
+          NDK_PKG="$("$SDKMANAGER" --list | grep -oE 'ndk;29\.[0-9]+\.[0-9]+' | sort -V | tail -n 1 || true)"
+          if [ -z "$NDK_PKG" ]; then
+            NDK_PKG="$("$SDKMANAGER" --list | grep -oE 'ndk;[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n 1)"
+          fi
+          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0" "$NDK_PKG"
+
+          NDK_VER="${NDK_PKG#ndk;}"
+          NDK_DIR="$ANDROID_SDK_ROOT/ndk/$NDK_VER"
+          if [ ! -f "$NDK_DIR/build/cmake/android.toolchain.cmake" ]; then
+            echo "error: android.toolchain.cmake missing in $NDK_DIR" >&2
+            exit 1
+          fi
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+
+      - name: Clone ReXGlue SDK v${{ env.REXGLUE_VERSION }} (for Android ARM64)
+        shell: bash
+        run: |
+          sdk_src="${RUNNER_TEMP}/rexglue-sdk"
+          git clone --depth 1 --branch "v${REXGLUE_VERSION}" --recurse-submodules --shallow-submodules \
+            https://github.com/rexglue/rexglue-sdk.git "$sdk_src"
+          echo "REXGLUE_SDK_SRC=$sdk_src" >> "$GITHUB_ENV"
+
+      - name: Configure cosmic_recomp (android-arm64)
+        shell: bash
+        working-directory: cosmic_recomp
+        run: |
+          cmake --preset android-arm64 \
+            -DREXSDK_DIR="$REXGLUE_SDK_SRC" \
+            -DCOSMIC_USE_PREGENERATED=ON \
+            -DREXGLUE_BUILD_TESTS=OFF \
+            -DREXGLUE_ENABLE_TRACY=OFF
+
+      - name: Build cosmic_recomp_apk (Release, arm64-v8a)
+        shell: bash
+        working-directory: cosmic_recomp
+        run: |
+          cmake --build --preset android-arm64-release --target cosmic_recomp_apk --parallel
+
+      - name: Stage Android ARM64 APK
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+        run: |
+          build_dir="cosmic_recomp/out/build/android-arm64"
+          mkdir -p dist/assets
+          apk_file="$(find "$build_dir" -name "cosmic_recomp_apk.apk" -type f | head -n 1)"
+          if [ -z "$apk_file" ]; then
+            echo "error: expected cosmic_recomp_apk.apk missing in $build_dir" >&2
+            find "$build_dir" -maxdepth 4
+            exit 1
+          fi
+          out_apk="dist/assets/cosmic_recomp-${RELEASE_TAG}-android-arm64.apk"
+          cp "$apk_file" "$out_apk"
+          ls -lh "$out_apk"
+
+      - name: Upload Android Release Asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-asset-android
+          path: dist/assets/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-release:
+    name: Publish Unified Versioned Release
+    needs: [prepare, build-windows, build-linux, build-android]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download all platform assets
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-asset-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Verify staged release assets
+        shell: bash
+        run: |
+          ls -lh release-assets/
+          test "$(ls -1 release-assets/*.zip | wc -l)" -ge 1
+          test "$(ls -1 release-assets/*.tar.gz | wc -l)" -ge 1
+          test "$(ls -1 release-assets/*.apk | wc -l)" -ge 1
+
+      - name: Remove legacy floating releases and tags
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for old_tag in latest linux-latest android-latest; do
+            gh release delete "$old_tag" --repo "${{ github.repository }}" --yes --cleanup-tag 2>/dev/null || true
+            git push origin ":refs/tags/${old_tag}" 2>/dev/null || true
+          done
+
+      - name: Ensure version tag points to release commit
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
           TARGET_SHA: ${{ github.sha }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -f latest "$env:TARGET_SHA"
-          git push -f origin refs/tags/latest
+          git tag -f "$RELEASE_TAG" "$TARGET_SHA"
+          git push -f origin "refs/tags/${RELEASE_TAG}"
 
-      - name: Publish GitHub Release
-        if: github.event_name != 'pull_request'
+      - name: Publish GitHub Release (${{ needs.prepare.outputs.release_tag }})
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: "${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}"
-          name: "${{ startsWith(github.ref, 'refs/tags/v') && format('Ben 10 Cosmic Destruction {0} (Windows x64)', github.ref_name) || 'Ben 10 Ultimate Alien: Cosmic Destruction — Latest Windows x64 Build' }}"
-          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-          make_latest: ${{ startsWith(github.ref, 'refs/tags/v') && 'true' || 'false' }}
-          generate_release_notes: true
+          tag_name: ${{ needs.prepare.outputs.release_tag }}
+          name: "Ben 10 Ultimate Alien: Cosmic Destruction ${{ needs.prepare.outputs.release_tag }} (Windows / Linux / Android)"
+          prerelease: false
+          make_latest: true
+          generate_release_notes: false
           body: |
-            Build Windows x64 Release do **Ben 10 Ultimate Alien: Cosmic Destruction** (ReXGlue SDK ${{ env.REXGLUE_VERSION }}) com `CosmicLauncher.exe`, `cosmic_recomp.exe` e `gamecontrollerdb.txt`.
+            ## Ben 10 Ultimate Alien: Cosmic Destruction — `${{ needs.prepare.outputs.release_tag }}`
 
-            - **Commit:** `${{ github.sha }}`
-            - **Como usar:** extraia `cosmic_recomp-win-amd64-release.zip`, coloque os arquivos extraídos do jogo (`default.xex`) em `extracted/` e abra `CosmicLauncher.exe`.
+            Release unificada com builds nativos compilados a partir do **ReXGlue SDK ${{ env.REXGLUE_VERSION }}** para **Windows x64**, **Linux x64 / Steam Deck** e **Android ARM64 (Experimental)**.
+
+            > **Aviso:** Nenhum arquivo com direitos autorais do jogo está incluído. Você deve extrair `default.xex` e os assets da sua própria cópia legal de Xbox 360.
+
+            ### Downloads desta versão
+            - **Windows x64:** `cosmic_recomp-${{ needs.prepare.outputs.release_tag }}-windows-x64.zip` — Extraia, coloque os arquivos do jogo em `extracted/` (`extracted\default.xex`) e abra `CosmicLauncher.exe`.
+            - **Linux x64 / Steam Deck:** `cosmic_recomp-${{ needs.prepare.outputs.release_tag }}-linux-x64.tar.gz` — Extraia, coloque os arquivos em `extracted/` (`extracted/default.xex`) e execute `./launch.sh`.
+            - **Android ARM64 (Experimental):** `cosmic_recomp-${{ needs.prepare.outputs.release_tag }}-android-arm64.apk` — Instale o APK (Android 14+ / ARM64 / Vulkan 1.1+), abra uma vez e copie os arquivos do jogo para `/sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files/extracted/default.xex`.
+
+            - **Commit (`main`):** `${{ github.sha }}`
           files: |
-            dist/cosmic_recomp-win-amd64-release.zip
+            release-assets/*
