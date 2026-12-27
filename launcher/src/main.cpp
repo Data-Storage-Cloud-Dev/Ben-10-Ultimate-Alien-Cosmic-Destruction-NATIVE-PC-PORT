@@ -1750,6 +1750,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           state.config.colors.omnitrix_b = std::clamp(static_cast<int>(omni_col[2] * 255.0f + 0.5f), 0, 255);
         }
 
+        ImGui::Checkbox("Aplicar cor do Omnitrix na HUD, Roda de Aliens e Flash de Transformacao",
+                        &state.config.colors.recolor_hud_fx);
         ImGui::Checkbox("Aplicar cor do Omnitrix nos simbolos dos Aliens",
                         &state.config.colors.recolor_alien_omnitrix);
         ImGui::EndDisabled();
