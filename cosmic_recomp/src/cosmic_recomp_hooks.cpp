@@ -65,7 +65,15 @@ extern "C" void sub_82473060(PPCContext& __restrict ctx, u8* base) {
   __imp__sub_82473060(ctx, base);
   if (user_idx == 0u && ctx.r3.u32 == 0u && IsPlausibleGuestPtr(state_ptr)) {
     const u16 buttons = REX_LOAD_U16(state_ptr + 4u);
-    cosmic::gameplay::ObserveL3Button((buttons & 0x0040u) != 0u);  // LEFT_THUMB (L3 / F)
+    const bool l3_down = (buttons & 0x0040u) != 0u;  // LEFT_THUMB (L3 / F)
+    const bool was_down = cosmic::gameplay::g_l3_prev_down.load(std::memory_order_relaxed);
+    cosmic::gameplay::ObserveL3Button(l3_down);
+    if (l3_down && !was_down && cosmic::gameplay::IsUltimateAnytimeEnabled()) {
+      static std::atomic<uint32_t> l3_logs{0};
+      if (l3_logs.fetch_add(1, std::memory_order_relaxed) < 5) {
+        REXLOG_INFO("UltimateAnytime: L3/F trigger observed (buttons=0x{:04X})", buttons);
+      }
+    }
   }
 }
 
@@ -89,6 +97,11 @@ extern "C" void sub_82239138(PPCContext& __restrict ctx, u8* base) {
   const u32 slot = ctx.r3.u32;
   if (IsPlausibleGuestPtr(slot)) {
     if (key == cosmic::kBridgeUltEnabledId) {
+      static std::atomic<bool> logged_bridge{false};
+      if (!logged_bridge.exchange(true, std::memory_order_relaxed)) {
+        REXLOG_INFO("UltimateAnytime: VM bridge active (slot=0x{:08X}, tag=0x{:08X})", slot,
+                    REX_LOAD_U32(slot));
+      }
       REX_STORE_U32(slot + 4u,
                     FloatToGuestBits(cosmic::gameplay::IsUltimateAnytimeEnabled() ? 1.0f : 0.0f));
     } else if (key == cosmic::kBridgeUltButtonId) {
