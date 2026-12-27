@@ -1771,6 +1771,18 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         ImGui::Checkbox("Exibir HUD durante Gameplay (tecla F8 alterna no jogo)",
                         &state.config.show_hud);
         ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+        ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f),
+                           "Supremo a Qualquer Momento (L3 / F)");
+        ImGui::Checkbox("Ativar Transformacao Suprema Livre (L3 no controle / F no teclado)",
+                        &state.config.ultimate_anytime);
+        ImGui::TextWrapped(
+            "Transforme-se primeiro em um alien compativel (Spider Monkey, Humungousaur, Echo "
+            "Echo, Swampfire ou Big Chill) e aperte L3 / F para evoluir para a forma Suprema "
+            "por ate 60 segundos usando a barra de energia (aperte L3 / F novamente para voltar "
+            "antes com recarga proporcional). Aplicado na memoria sem alterar extracted/.");
+        ImGui::Spacing();
         ImGui::TextDisabled(
             "Protecoes de estabilidade ativas automaticamente: guarda contra ponteiro invalido na "
             "VM de scripts (Ampfibian) e guarda contra efeito nulo (Ultimate Swampfire).");
