@@ -41,6 +41,17 @@ struct ControlConfig {
   std::string key_dpad_right = "Shift+Right";
 };
 
+struct CustomColorsConfig {
+  bool enabled = false;
+  int jacket_r = 50;
+  int jacket_g = 200;
+  int jacket_b = 80;
+  int omnitrix_r = 57;
+  int omnitrix_g = 255;
+  int omnitrix_b = 20;
+  bool recolor_alien_omnitrix = true;
+};
+
 struct AppConfig {
   std::string game_root = "./extracted";
   std::string saves_dir = "./saves";
@@ -53,17 +64,20 @@ struct AppConfig {
   bool unlock_fps = false;
   std::string log_level = "normal";        // "normal", "verbose"
   int gpu_adapter = -1;                    // -1 = Auto (maior VRAM dedicada), >=0 = indice DXGI
-  #ifdef _WIN32
   std::string gpu_driver = "d3d12";        // "d3d12", "vulkan"
-#else
-  std::string gpu_driver = "vulkan";       // Linux/Steam Deck uses Vulkan
-#endif
   bool fast_gpu_mode = true;               // disables synchronous memexport readback stalls
 
   // QoL & Performance Overlay
   bool skip_intro = false;
   bool show_overlay = false;
   std::string overlay_position = "top_left";  // "top_left", "top_right"
+
+  // Gameplay & Camera QoL
+  int fov_offset = 0;    // -20..+30 degrees added to vertical gameplay FOV
+  bool show_hud = true;  // false hides gameplay HUD (UI layer 17); F8 toggles live
+
+  // Non-destructive Runtime Color Customizer (Ben jacket & Omnitrix/Ultimatrix)
+  CustomColorsConfig colors;
 
   // Mods (ordered by priority, first wins)
   std::vector<std::string> enabled_mods;
