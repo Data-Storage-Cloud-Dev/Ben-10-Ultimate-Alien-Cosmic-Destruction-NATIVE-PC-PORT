@@ -12,6 +12,7 @@
 
 #include "gameplay_tweaks.h"
 #include "generated/default/cosmic_recomp_funcs.h"
+#include "photo_mode.h"
 #include "ultimate_script_patcher.h"
 
 namespace {
@@ -34,7 +35,7 @@ inline u32 FloatToGuestBits(float v) {
 // Camera projection builder: r3 + 80 holds vertical FOV in degrees.
 // Temporarily applies the user's FOV offset and restores guest memory immediately afterwards.
 extern "C" void sub_821A5898(PPCContext& __restrict ctx, u8* base) {
-  const int fov_offset = cosmic::gameplay::GetFovOffset();
+  const int fov_offset = cosmic::gameplay::GetFovOffset() + cosmic::GetPhotoModeFovDelta();
   if (fov_offset != 0 && IsPlausibleGuestPtr(ctx.r3.u32)) {
     const u32 orig_bits = REX_LOAD_U32(ctx.r3.u32 + 80u);
     float fov_deg = 0.0f;

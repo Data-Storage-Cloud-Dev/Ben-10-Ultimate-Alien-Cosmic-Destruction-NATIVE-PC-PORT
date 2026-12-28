@@ -1,4 +1,6 @@
 #include "metrics_overlay.h"
+#include "gameplay_tweaks.h"
+#include "photo_mode.h"
 
 #include <chrono>
 #include <cstdint>
@@ -122,8 +124,18 @@ std::unique_ptr<rex::ui::IDialog> CreateMetricsOverlay(rex::ui::IUISystem&) {
   return std::make_unique<MetricsOverlay>();
 }
 
+class PhotoHotkeyListener final : public rex::ui::DialogBase {
+ public:
+  bool Draw(ImGuiIO& io) override {
+    if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) cosmic::gameplay::ToggleHudVisible();
+    cosmic::DrawPhotoModeOverlay(io);
+    return true;
+  }
+};
+std::unique_ptr<rex::ui::IDialog> CreatePhotoListener(rex::ui::IUISystem&) { return std::make_unique<PhotoHotkeyListener>(); }
 constexpr rex::ui::OverlayConfig kMetricsOverlayConfig[] = {
     {"metrics", {rex::VirtualKey::kF10}, CreateMetricsOverlay},
+    {"photo_hotkeys", {}, CreatePhotoListener},
 };
 
 }  // namespace
@@ -140,6 +152,7 @@ rex::Result<void> RegisterMetricsOverlay(rex::ui::IUISystem& ui, bool initial_vi
     return res;
   }
   ui.ShowOverlay("metrics", initial_visible);
+  ui.ShowOverlay("photo_hotkeys", true);
   return rex::Ok();
 }
 
