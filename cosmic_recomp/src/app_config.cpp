@@ -1065,7 +1065,7 @@ bool LoadColorPresetJson(const std::filesystem::path& preset_path,
   std::ostringstream ss;
   ss << in.rdbuf();
   std::unordered_map<std::string, JsonValue> values;
-  if (!ParseFlatJsonObject(ss.str(), values)) {
+  if (!ParseFlatJsonObject(ss.str(), values, error_out)) {
     error_out = "JSON invalido em " + PathToUtf8(preset_path);
     return false;
   }
