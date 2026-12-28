@@ -85,6 +85,11 @@ jobs:
             https://github.com/rexglue/rexglue-sdk.git "$sdk_src"
           echo "REXGLUE_SDK_SRC=$sdk_src" >> "$GITHUB_ENV"
 
+      - name: Patch ReXGlue SDK for Android Vulkan compatibility
+        shell: bash
+        run: |
+          git -C "$REXGLUE_SDK_SRC" apply --ignore-space-change "$GITHUB_WORKSPACE/android/rexglue-sdk-android.patch"
+
       - name: Configure cosmic_recomp (android-arm64)
         shell: bash
         working-directory: cosmic_recomp
