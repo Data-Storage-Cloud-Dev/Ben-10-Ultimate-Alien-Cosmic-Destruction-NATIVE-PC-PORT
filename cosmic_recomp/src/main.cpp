@@ -14,6 +14,7 @@
 
 #include "app_config.h"
 #include "diagnostics.h"
+#include "discord_rpc.h"
 #include "gameplay_tweaks.h"
 #include "generated/default/cosmic_recomp_init.h"
 #include "metrics_overlay.h"
@@ -252,6 +253,7 @@ class CosmicRecompApp : public rex::app::TitleApp {
   rex::Result<void> OnInit() override {
     cosmic::ConfigurePhotoMode(resolved_saves_dir_ / "screenshots");
     cosmic::ConfigureMetricsOverlay(selected_gpu_name_, config_.overlay_position);
+    if (config_.discord_rpc) { cosmic::StartDiscordRichPresence("Ben 10 Ultimate Alien: Cosmic Destruction", config_.ultimate_anytime ? "Supremo Livre (L3/F)" : "Jogando no PC (ReXGlue)"); }
     auto overlay_res = cosmic::RegisterMetricsOverlay(GetUI(), config_.show_overlay);
     if (!overlay_res) {
       REXLOG_WARN("Failed to register metrics overlay: {}", overlay_res.error().GetDescription());
@@ -305,7 +307,8 @@ class CosmicRecompApp : public rex::app::TitleApp {
     if (is_fatal) {
       REXLOG_CRITICAL("Title terminated abnormally: reason={}", reason_name);
       cosmic::LogGuestContextIfBound("TitleExit");
-      diag_sink_.LogSessionSummary();
+      cosmic::StopDiscordRichPresence();
+    diag_sink_.LogSessionSummary();
       rex::log::Flush();
       rex::app::RequestShutdown(1);
     } else {
@@ -315,6 +318,7 @@ class CosmicRecompApp : public rex::app::TitleApp {
   }
 
   void OnShutdown() override {
+    cosmic::StopDiscordRichPresence();
     diag_sink_.LogSessionSummary();
     rex::log::Flush();
     TitleApp::OnShutdown();
