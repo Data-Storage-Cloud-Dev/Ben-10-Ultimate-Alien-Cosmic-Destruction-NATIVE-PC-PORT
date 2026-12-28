@@ -89,6 +89,7 @@ jobs:
         shell: bash
         run: |
           git -C "$REXGLUE_SDK_SRC" apply --ignore-space-change "$GITHUB_WORKSPACE/android/rexglue-sdk-android.patch"
+          if [ -f "$GITHUB_WORKSPACE/android/ReXActivity.java" ]; then cp "$GITHUB_WORKSPACE/android/ReXActivity.java" "$REXGLUE_SDK_SRC/cmake/android/java/dev/rexglue/app/ReXActivity.java"; fi
 
       - name: Configure cosmic_recomp (android-arm64)
         shell: bash
