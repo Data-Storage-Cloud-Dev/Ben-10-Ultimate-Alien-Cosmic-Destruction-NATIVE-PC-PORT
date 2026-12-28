@@ -75,4 +75,5 @@ target_link_libraries(
     uuid
     user32
     gdi32
+    winhttp
 )

@@ -288,7 +288,7 @@ jobs:
             cmake ninja-build build-essential g++-13 libstdc++-13-dev \
             libgtk-3-dev libx11-xcb-dev libxss-dev \
             libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libdecor-0-dev \
-            libasound2-dev libpulse-dev libpipewire-0.3-dev libvulkan-dev
+            libasound2-dev libpulse-dev libpipewire-0.3-dev libvulkan-dev libsdl2-dev libgl-dev
           wget -q https://apt.llvm.org/llvm.sh
           chmod +x llvm.sh
           sudo ./llvm.sh 20
@@ -334,6 +334,14 @@ jobs:
         run: |
           cmake --build --preset linux-amd64-release --parallel
 
+      - name: Build Linux Launcher (ImGui + SDL2/OpenGL)
+        shell: bash
+        run: |
+          if [ -d launcher_linux ]; then
+            cmake -S launcher_linux -B launcher_linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+            cmake --build launcher_linux/build --parallel
+          fi
+
       - name: Stage Linux x64 bundle and create tar.gz
         shell: bash
         env:
@@ -358,6 +366,10 @@ jobs:
             cp -an "$REXGLUE_SDK_PREFIX/lib"/*.so* "$stage_dir/" 2>/dev/null || true
           fi
           chmod +x "$stage_dir/cosmic_recomp"
+          if [ -f "launcher_linux/build/CosmicLauncher" ]; then
+            cp -a "launcher_linux/build/CosmicLauncher" "$stage_dir/"
+            chmod +x "$stage_dir/CosmicLauncher"
+          fi
 
           if [ -f README.md ]; then
             cp README.md "$stage_dir/"

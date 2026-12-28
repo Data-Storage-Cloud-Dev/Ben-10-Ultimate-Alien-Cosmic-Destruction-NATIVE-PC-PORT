@@ -32,7 +32,10 @@
 #include "imgui.h"
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_win32.h"
+#include "i18n.h"
 #include "mod_devkit.h"
+#include "save_profiles.h"
+#include "updater.h"
 #include "omnitrix_emblem.h"
 
 #ifndef COSMIC_BUILD_VERSION
@@ -967,6 +970,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
   state.SyncBuffersFromConfig();
   state.RefreshMods();
   state.RefreshLogs();
+  auto update_state = std::make_shared<launcher_updater::UpdateState>();
+  launcher_updater::StartAsyncUpdateCheck("Data-Storage-Cloud-Dev/Ben-10-Ultimate-Alien-Cosmic-Destruction-NATIVE-PC-PORT", COSMIC_BUILD_VERSION, update_state);
 
   bool done = false;
   while (!done) {
@@ -1094,9 +1099,49 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         ImGui::TextColored(ImVec4(0.42f, 0.85f, 1.00f, 1.00f), "[MODS] %zu ativo(s)",
                            state.config.enabled_mods.size());
       }
+      ImGui::SameLine();
+      ImGui::TextDisabled(" | ");
+      ImGui::SameLine();
+      if (ImGui::SmallButton(state.config.language == "pt" ? "[PT]" : "PT")) { state.config.language = "pt"; }
+      ImGui::SameLine();
+      if (ImGui::SmallButton(state.config.language == "en" ? "[EN]" : "EN")) { state.config.language = "en"; }
+      ImGui::SameLine();
+      if (ImGui::SmallButton(state.config.language == "es" ? "[ES]" : "ES")) { state.config.language = "es"; }
       ImGui::EndGroup();
     }
     ImGui::EndChild();
+
+    if (update_state && update_state->has_update.load(std::memory_order_relaxed)) {
+      std::string upd_tag, upd_url;
+      {
+        std::lock_guard<std::mutex> lk(update_state->mtx);
+        upd_tag = update_state->latest_tag;
+        upd_url = update_state->release_url;
+      }
+      ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.08f, 0.24f, 0.14f, 1.00f));
+      ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.24f, 0.92f, 0.45f, 1.00f));
+      ImGui::BeginChild("##UpdateBanner", ImVec2(0, 0),
+                        ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+      ImGui::TextColored(ImVec4(0.35f, 1.00f, 0.55f, 1.00f), "%s %s",
+                         launcher_i18n::Tr(state.config.language,
+                                           "Nova atualizacao disponivel no GitHub:",
+                                           "New release available on GitHub:",
+                                           "Nueva actualizacion disponible en GitHub:"),
+                         upd_tag.c_str());
+      ImGui::SameLine();
+      if (ImGui::SmallButton(launcher_i18n::Tr(state.config.language,
+                                               "Baixar / Abrir Release",
+                                               "Download / Open Release",
+                                               "Descargar / Abrir Release"))) {
+        ShellExecuteA(nullptr, "open", upd_url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+      }
+      ImGui::SameLine();
+      if (ImGui::SmallButton("X##DismissUpd")) {
+        update_state->has_update.store(false, std::memory_order_relaxed);
+      }
+      ImGui::EndChild();
+      ImGui::PopStyleColor(2);
+    }
 
     // ===================== CRASH ALERT BANNER =====================
     if (state.show_crash_banner) {
@@ -1143,7 +1188,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
       state.active_tab_request = -1;
 
       // ==================== TAB 1: JOGAR & CONFIGURACOES ====================
-      if (ImGui::BeginTabItem("Jogar & Configuracoes", nullptr, tab0_flags)) {
+      if (ImGui::BeginTabItem(launcher_i18n::Tr(state.config.language, "Jogar & Configuracoes", "Play & Settings", "Jugar y Configuracion"), nullptr, tab0_flags)) {
         ImGui::Spacing();
 
         ImGui::BeginChild("##PathsCard", ImVec2(0, 0),
@@ -1206,6 +1251,75 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           }
         }
         ImGui::PopStyleColor(2);
+
+        ImGui::Spacing();
+        {
+          static std::array<char, 64> prof_name_buf{"campanha"};
+          static std::vector<std::string> save_profiles;
+          static int prof_idx = 0;
+          static bool prof_loaded = false;
+          const auto profiles_dir = state.exe_dir / "saves_profiles";
+          if (!prof_loaded) {
+            save_profiles = launcher_saves::ListSaveProfiles(profiles_dir);
+            prof_loaded = true;
+          }
+          ImGui::AlignTextToFramePadding();
+          ImGui::TextUnformatted(launcher_i18n::Tr(state.config.language,
+                                                   "Perfis de Save:",
+                                                   "Save Profiles:",
+                                                   "Perfiles de Save:"));
+          ImGui::SameLine();
+          ImGui::SetNextItemWidth(140.0f);
+          ImGui::InputTextWithHint("##ProfName", "nome", prof_name_buf.data(),
+                                   prof_name_buf.size());
+          ImGui::SameLine();
+          if (ImGui::Button(launcher_i18n::Tr(state.config.language,
+                                              "Salvar Perfil",
+                                              "Save Profile",
+                                              "Guardar Perfil"))) {
+            std::string perr;
+            if (launcher_saves::SaveCurrentToProfile(resolved_saves_dir, profiles_dir,
+                                                     prof_name_buf.data(), perr)) {
+              save_profiles = launcher_saves::ListSaveProfiles(profiles_dir);
+              state.SetToast("Perfil de save salvo!", false, now_sec);
+            } else {
+              state.SetToast(perr, true, now_sec);
+            }
+          }
+          ImGui::SameLine();
+          ImGui::SetNextItemWidth(150.0f);
+          const char* p_prev =
+              (!save_profiles.empty() && prof_idx < static_cast<int>(save_profiles.size()))
+                  ? save_profiles[prof_idx].c_str()
+                  : "(nenhum)";
+          if (ImGui::BeginCombo("##ProfCombo", p_prev)) {
+            save_profiles = launcher_saves::ListSaveProfiles(profiles_dir);
+            for (int pi = 0; pi < static_cast<int>(save_profiles.size()); ++pi) {
+              const bool sel = (pi == prof_idx);
+              if (ImGui::Selectable(save_profiles[pi].c_str(), sel)) {
+                prof_idx = pi;
+              }
+              if (sel) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+          }
+          ImGui::SameLine();
+          ImGui::BeginDisabled(save_profiles.empty() ||
+                               prof_idx >= static_cast<int>(save_profiles.size()));
+          if (ImGui::Button(launcher_i18n::Tr(state.config.language,
+                                              "Carregar Perfil",
+                                              "Load Profile",
+                                              "Cargar Perfil"))) {
+            std::string perr;
+            if (launcher_saves::LoadProfileToSaves(resolved_saves_dir, profiles_dir,
+                                                   save_profiles[prof_idx], perr)) {
+              state.SetToast("Perfil carregado: " + save_profiles[prof_idx], false, now_sec);
+            } else {
+              state.SetToast(perr, true, now_sec);
+            }
+          }
+          ImGui::EndDisabled();
+        }
         ImGui::EndChild();
 
         ImGui::Spacing();
@@ -1460,7 +1574,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
       }
 
       // ==================== TAB 2: CONTROLES ====================
-      if (ImGui::BeginTabItem("Controles", nullptr, tab1_flags)) {
+      if (ImGui::BeginTabItem(launcher_i18n::Tr(state.config.language, "Controles", "Controls", "Controles"), nullptr, tab1_flags)) {
         ImGui::Spacing();
 
         ImGui::BeginChild("##ControlsTopCard", ImVec2(0, 0),
@@ -1708,7 +1822,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
       }
 
       // ==================== TAB: PERSONALIZACAO (CORES, FOV & HUD) ====================
-      if (ImGui::BeginTabItem("Personalizacao")) {
+      if (ImGui::BeginTabItem(launcher_i18n::Tr(state.config.language, "Personalizacao", "Customization", "Personalizacion"))) {
         ImGui::Spacing();
 
         ImGui::BeginChild("##ColorCustomCard", ImVec2(0, 0),
@@ -1998,7 +2112,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
       }
 
       // ==================== TAB 4: DIAGNOSTICO E LOGS ====================
-      if (ImGui::BeginTabItem("Diagnostico & Logs", nullptr, tab3_flags)) {
+      if (ImGui::BeginTabItem(launcher_i18n::Tr(state.config.language, "Diagnostico & Logs", "Diagnostics & Logs", "Diagnostico y Logs"), nullptr, tab3_flags)) {
         ImGui::Spacing();
 
         if (ImGui::Button("Atualizar Logs")) {
