@@ -1742,20 +1742,110 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           apply_color_preset(false, 50, 200, 80, 57, 255, 20, "Original (Verde Classico)");
         }
         ImGui::SameLine();
-        if (ImGui::Button("Albedo (Vermelho)")) {
+        if (ImGui::Button("Albedo")) {
           apply_color_preset(true, 200, 32, 32, 255, 24, 24, "Albedo (Vermelho)");
         }
         ImGui::SameLine();
-        if (ImGui::Button("Ben 23 (Azul)")) {
+        if (ImGui::Button("Ben 23")) {
           apply_color_preset(true, 30, 120, 230, 0, 216, 255, "Ben 23 (Azul/Ciano)");
         }
         ImGui::SameLine();
-        if (ImGui::Button("Eon (Roxo)")) {
+        if (ImGui::Button("Bad Ben")) {
+          apply_color_preset(true, 34, 48, 42, 46, 210, 145, "Bad Ben (Menta Escuro)");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Nega Ben")) {
+          apply_color_preset(true, 55, 55, 62, 185, 195, 210, "Nega Ben (Cinza/Prata)");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Ben 10.000")) {
+          apply_color_preset(true, 235, 238, 240, 57, 255, 20, "Ben 10.000 (Branco/Verde)");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Eon")) {
           apply_color_preset(true, 120, 40, 200, 200, 60, 255, "Eon (Roxo)");
         }
         ImGui::SameLine();
-        if (ImGui::Button("Dourado Supremo")) {
+        if (ImGui::Button("Dourado")) {
           apply_color_preset(true, 42, 42, 42, 255, 210, 40, "Dourado Supremo");
+        }
+
+        ImGui::Spacing();
+        {
+          static std::array<char, 64> preset_name_buf{"meu_preset"};
+          static std::vector<std::string> saved_presets;
+          static int selected_preset_idx = 0;
+          static bool presets_loaded = false;
+          const auto presets_dir = state.mods_dir / "color_presets";
+          if (!presets_loaded) {
+            saved_presets = cosmic::ListColorPresets(presets_dir);
+            presets_loaded = true;
+          }
+
+          ImGui::TextDisabled("Presets Compartilhaveis (mods/color_presets/*.json):");
+          ImGui::SetNextItemWidth(170.0f);
+          ImGui::InputTextWithHint("##PresetName", "nome_do_preset", preset_name_buf.data(),
+                                   preset_name_buf.size());
+          ImGui::SameLine();
+          if (ImGui::Button("Salvar (.json)")) {
+            std::string pname = preset_name_buf.data();
+            std::string clean;
+            for (char ch : pname) {
+              if (std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '-') {
+                clean.push_back(ch);
+              }
+            }
+            if (clean.empty()) {
+              clean = "meu_preset";
+            }
+            std::string err;
+            const auto out_path = presets_dir / (clean + ".json");
+            if (cosmic::SaveColorPresetJson(out_path, state.config.colors, err)) {
+              saved_presets = cosmic::ListColorPresets(presets_dir);
+              state.SetToast("Preset salvo: mods/color_presets/" + clean + ".json", false, now_sec);
+            } else {
+              state.SetToast("Erro ao salvar preset: " + err, true, now_sec);
+            }
+          }
+          ImGui::SameLine();
+          ImGui::SetNextItemWidth(170.0f);
+          const char* preview =
+              (!saved_presets.empty() && selected_preset_idx < static_cast<int>(saved_presets.size()))
+                  ? saved_presets[selected_preset_idx].c_str()
+                  : "(nenhum salvo)";
+          if (ImGui::BeginCombo("##LoadPresetCombo", preview)) {
+            saved_presets = cosmic::ListColorPresets(presets_dir);
+            for (int pi = 0; pi < static_cast<int>(saved_presets.size()); ++pi) {
+              const bool sel = (pi == selected_preset_idx);
+              if (ImGui::Selectable(saved_presets[pi].c_str(), sel)) {
+                selected_preset_idx = pi;
+              }
+              if (sel) {
+                ImGui::SetItemDefaultFocus();
+              }
+            }
+            ImGui::EndCombo();
+          }
+          ImGui::SameLine();
+          ImGui::BeginDisabled(saved_presets.empty() ||
+                               selected_preset_idx >= static_cast<int>(saved_presets.size()));
+          if (ImGui::Button("Carregar")) {
+            std::string err;
+            const auto in_path = presets_dir / (saved_presets[selected_preset_idx] + ".json");
+            if (cosmic::LoadColorPresetJson(in_path, state.config.colors, err)) {
+              state.SetToast("Preset carregado: " + saved_presets[selected_preset_idx], false,
+                             now_sec);
+            } else {
+              state.SetToast("Erro ao carregar preset: " + err, true, now_sec);
+            }
+          }
+          ImGui::EndDisabled();
+          ImGui::SameLine();
+          if (ImGui::Button("Abrir Pasta##PresetsDir")) {
+            std::error_code ec;
+            std::filesystem::create_directories(presets_dir, ec);
+            OpenPathInExplorer(presets_dir);
+          }
         }
 
         ImGui::Spacing();

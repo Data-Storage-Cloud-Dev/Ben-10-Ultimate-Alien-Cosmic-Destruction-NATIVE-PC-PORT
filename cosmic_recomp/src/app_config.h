@@ -133,4 +133,10 @@ bool BackupSavesToZip(const std::filesystem::path& saves_dir,
                       std::filesystem::path& out_zip_path, size_t& out_file_count,
                       std::string& error_out);
 
+bool SaveColorPresetJson(const std::filesystem::path& preset_path,
+                         const CustomColorsConfig& colors, std::string& error_out);
+bool LoadColorPresetJson(const std::filesystem::path& preset_path,
+                         CustomColorsConfig& out_colors, std::string& error_out);
+std::vector<std::string> ListColorPresets(const std::filesystem::path& presets_dir);
+
 }  // namespace cosmic
