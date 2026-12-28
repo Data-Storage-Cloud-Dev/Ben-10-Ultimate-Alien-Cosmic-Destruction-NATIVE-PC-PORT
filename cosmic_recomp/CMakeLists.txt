@@ -55,6 +55,7 @@ set(COSMICRECOMP_HOST_SOURCES
     src/app_config.cpp
     src/diagnostics.cpp
     src/metrics_overlay.cpp
+    src/photo_mode.cpp
     src/ultimate_script_patcher.cpp
     src/vfs_mods.cpp
 )
@@ -76,7 +77,7 @@ if (COSMIC_USE_PREGENERATED)
   target_compile_definitions(
     cosmic_recomp_common
     PRIVATE
-      COSMIC_BUILD_VERSION="0.5.0"
+      COSMIC_BUILD_VERSION="0.6.0"
       COSMIC_GIT_COMMIT="${COSMIC_GIT_COMMIT}"
       REXGLUE_BUILD_CONFIG="$<CONFIG>"
   )
@@ -110,7 +111,7 @@ if (COSMIC_USE_PREGENERATED)
   target_compile_definitions(
     cosmic_recomp
     PRIVATE
-      COSMIC_BUILD_VERSION="0.5.0"
+      COSMIC_BUILD_VERSION="0.6.0"
       COSMIC_GIT_COMMIT="${COSMIC_GIT_COMMIT}"
   )
   target_link_libraries(
@@ -144,7 +145,7 @@ else ()
   target_compile_definitions(
     cosmic_recomp_common
     PRIVATE
-      COSMIC_BUILD_VERSION="0.5.0"
+      COSMIC_BUILD_VERSION="0.6.0"
       COSMIC_GIT_COMMIT="${COSMIC_GIT_COMMIT}"
       REXGLUE_BUILD_CONFIG="$<CONFIG>"
   )
@@ -162,7 +163,7 @@ else ()
   target_compile_definitions(
     cosmic_recomp
     PRIVATE
-      COSMIC_BUILD_VERSION="0.5.0"
+      COSMIC_BUILD_VERSION="0.6.0"
       COSMIC_GIT_COMMIT="${COSMIC_GIT_COMMIT}"
   )
   target_link_libraries(cosmic_recomp PRIVATE cosmic_recomp_common)
