@@ -17,6 +17,7 @@
 #include "gameplay_tweaks.h"
 #include "generated/default/cosmic_recomp_init.h"
 #include "metrics_overlay.h"
+#include "photo_mode.h"
 #include "vfs_mods.h"
 
 namespace {
@@ -240,6 +241,7 @@ class CosmicRecompApp : public rex::app::TitleApp {
   }
 
   rex::Result<void> OnInit() override {
+    cosmic::ConfigurePhotoMode(resolved_saves_dir_ / "screenshots");
     cosmic::ConfigureMetricsOverlay(selected_gpu_name_, config_.overlay_position);
     auto overlay_res = cosmic::RegisterMetricsOverlay(GetUI(), config_.show_overlay);
     if (!overlay_res) {

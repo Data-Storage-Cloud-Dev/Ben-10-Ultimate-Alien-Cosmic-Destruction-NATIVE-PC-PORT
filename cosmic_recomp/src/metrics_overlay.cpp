@@ -10,6 +10,7 @@
 #include <rex/input_keys.h>
 
 #include "gameplay_tweaks.h"
+#include "photo_mode.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -107,10 +108,11 @@ class MetricsOverlay final : public rex::ui::DialogBase {
 // Invisible always-active listener for live gameplay hotkeys (F8 toggles HUD).
 class GameplayHotkeyListener final : public rex::ui::DialogBase {
  public:
-  bool Draw(ImGuiIO&) override {
+  bool Draw(ImGuiIO& io) override {
     if (ImGui::IsKeyPressed(ImGuiKey_F8, false)) {
       cosmic::gameplay::ToggleHudVisible();
     }
+    cosmic::DrawPhotoModeOverlay(io);
     return true;
   }
 };
