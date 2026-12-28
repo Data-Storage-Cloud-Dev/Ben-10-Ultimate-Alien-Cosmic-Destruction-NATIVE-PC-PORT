@@ -1719,6 +1719,20 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           } else {
             state.SetToast("Erro ao exportar scripts: " + err, true, now_sec);
           }
+        ImGui::SameLine();
+        if (ImGui::Button("Inspecionar .xbx (Cross-Game)")) {
+          state.SyncConfigFromBuffers();
+          const auto game_root = cosmic::ResolvePathRelativeTo(state.exe_dir, state.config.game_root);
+          const auto out_txt = state.exe_dir / "mods_workspace" / "xbx_crossgame_report.txt";
+          size_t count = 0;
+          std::string err;
+          if (mod_devkit::ExportXbxCrossGameReport(game_root, out_txt, count, err)) {
+            state.SetToast("Relatorio .xbx gerado (" + std::to_string(count) + " arquivos)!", false, now_sec);
+            OpenPathInExplorer(out_txt.parent_path());
+          } else {
+            state.SetToast("Erro: " + err, true, now_sec);
+          }
+        }
         }
 
         ImGui::SameLine(0.0f, 16.0f);

@@ -353,4 +353,46 @@ inline bool ExportGlobalsDsFunctionMap(const std::filesystem::path& extracted_di
   return out.good();
 }
 
+
+inline bool ExportXbxCrossGameReport(const std::filesystem::path& game_root,
+                                     const std::filesystem::path& out_txt,
+                                     size_t& out_entries, std::string& error_out) {
+  out_entries = 0;
+  std::error_code ec;
+  if (!std::filesystem::exists(game_root, ec)) {
+    error_out = "Pasta extracted/ nao encontrada.";
+    return false;
+  }
+  if (out_txt.has_parent_path()) {
+    std::filesystem::create_directories(out_txt.parent_path(), ec);
+  }
+  std::ofstream out(out_txt, std::ios::trunc);
+  if (!out.is_open()) {
+    error_out = "Nao foi possivel gravar relatorio .xbx.";
+    return false;
+  }
+  out << "# Cross-Game .xbx (vaps) Container Inspector Report\n";
+  out << "# VA DXT1=0x00000001 / DXT5=0x00000002 | CD DXT1=0x90434000 / DXT5=0xA0848000\n\n";
+
+  for (const auto& entry : std::filesystem::recursive_directory_iterator(game_root, ec)) {
+    if (ec || !entry.is_regular_file(ec)) continue;
+    std::string ext = entry.path().extension().string();
+    for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (ext != ".xbx") continue;
+
+    std::ifstream in(entry.path(), std::ios::binary);
+    if (!in.is_open()) continue;
+    uint8_t hdr[16]{};
+    in.read(reinterpret_cast<char*>(hdr), 16);
+    if (in.gcount() < 16) continue;
+    if (hdr[0] == 'v' && hdr[1] == 'a' && hdr[2] == 'p' && hdr[3] == 's') {
+      const auto fsize = entry.file_size(ec);
+      const auto rel = std::filesystem::relative(entry.path(), game_root, ec);
+      out << rel.generic_string() << "  |  size=" << fsize << " bytes  |  vaps=OK\n";
+      ++out_entries;
+    }
+  }
+  return out_entries > 0;
+}
+
 }  // namespace mod_devkit
