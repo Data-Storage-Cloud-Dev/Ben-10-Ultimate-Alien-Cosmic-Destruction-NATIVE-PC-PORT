@@ -14,6 +14,7 @@
 
 #include "app_config.h"
 #include "diagnostics.h"
+#include "discord_rpc.h"
 #include "gameplay_tweaks.h"
 #include "generated/default/cosmic_recomp_init.h"
 #include "metrics_overlay.h"
@@ -243,6 +244,17 @@ class CosmicRecompApp : public rex::app::TitleApp {
   rex::Result<void> OnInit() override {
     cosmic::ConfigurePhotoMode(resolved_saves_dir_ / "screenshots");
     cosmic::ConfigureMetricsOverlay(selected_gpu_name_, config_.overlay_position);
+    if (config_.discord_rpc) {
+      std::string rpc_state = "Jogando no PC (ReXGlue Native)";
+      if (config_.ultimate_anytime && config_.colors.enabled) {
+        rpc_state = "Supremo Livre + Cores Custom";
+      } else if (config_.ultimate_anytime) {
+        rpc_state = "Modo Supremo Livre (L3/F)";
+      } else if (config_.colors.enabled) {
+        rpc_state = "Visual Personalizado";
+      }
+      cosmic::StartDiscordRichPresence("Ben 10 Ultimate Alien: Cosmic Destruction", rpc_state);
+    }
     auto overlay_res = cosmic::RegisterMetricsOverlay(GetUI(), config_.show_overlay);
     if (!overlay_res) {
       REXLOG_WARN("Failed to register metrics overlay: {}", overlay_res.error().GetDescription());
@@ -308,6 +320,7 @@ class CosmicRecompApp : public rex::app::TitleApp {
   }
 
   void OnShutdown() override {
+    cosmic::StopDiscordRichPresence();
     diag_sink_.LogSessionSummary();
     rex::log::Flush();
     TitleApp::OnShutdown();

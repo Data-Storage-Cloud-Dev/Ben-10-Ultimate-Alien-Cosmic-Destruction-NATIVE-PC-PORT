@@ -51,6 +51,11 @@ struct CustomColorsConfig {
   int omnitrix_b = 20;
   bool recolor_hud_fx = true;
   bool recolor_alien_omnitrix = true;
+  bool alien_tint_enabled = false;
+  std::string alien_tint_target = "all";  // "all" or specific global pack e.g. "g_sf.xbx"
+  int alien_tint_r = 30;
+  int alien_tint_g = 150;
+  int alien_tint_b = 255;
 };
 
 struct AppConfig {
@@ -72,6 +77,7 @@ struct AppConfig {
   bool skip_intro = false;
   bool show_overlay = false;
   std::string overlay_position = "top_left";  // "top_left", "top_right"
+  bool discord_rpc = true;
 
   // Gameplay & Camera QoL
   int fov_offset = 0;                   // -20..+30 degrees added to vertical gameplay FOV

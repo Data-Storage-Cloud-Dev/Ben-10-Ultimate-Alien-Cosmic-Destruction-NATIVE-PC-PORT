@@ -32,6 +32,7 @@
 #include "imgui.h"
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_win32.h"
+#include "mod_devkit.h"
 #include "omnitrix_emblem.h"
 
 #ifndef COSMIC_BUILD_VERSION
@@ -1574,6 +1575,37 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           }
         }
         ImGui::PopStyleColor(2);
+        ImGui::SameLine();
+        if (ImGui::Button("Exportar Texturas (PNG)")) {
+          state.SyncConfigFromBuffers();
+          const auto game_root =
+              cosmic::ResolvePathRelativeTo(state.exe_dir, state.config.game_root);
+          const auto out_dir = state.exe_dir / "mods_workspace" / "exported_textures";
+          size_t count = 0;
+          std::string err;
+          if (mod_devkit::ExportSampleTexturesToPng(game_root, out_dir, false, count, err)) {
+            state.SetToast("Exportadas " + std::to_string(count) + " texturas PNG!", false,
+                           now_sec);
+            OpenPathInExplorer(out_dir);
+          } else {
+            state.SetToast("Erro ao exportar texturas: " + err, true, now_sec);
+          }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Exportar Scripts (.ds)")) {
+          state.SyncConfigFromBuffers();
+          const auto game_root =
+              cosmic::ResolvePathRelativeTo(state.exe_dir, state.config.game_root);
+          const auto out_txt = state.exe_dir / "mods_workspace" / "globals_ds_map.txt";
+          size_t count = 0;
+          std::string err;
+          if (mod_devkit::ExportGlobalsDsFunctionMap(game_root, out_txt, count, err)) {
+            state.SetToast("Mapa de " + std::to_string(count) + " funcoes salvo!", false, now_sec);
+            OpenPathInExplorer(out_txt.parent_path());
+          } else {
+            state.SetToast("Erro ao exportar scripts: " + err, true, now_sec);
+          }
+        }
 
         ImGui::SameLine(0.0f, 16.0f);
         ImGui::TextDisabled("Ativos: %zu / Encontrados: %zu  (ordem de cima tem maior prioridade)",
@@ -1754,6 +1786,65 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
                         &state.config.colors.recolor_hud_fx);
         ImGui::Checkbox("Aplicar cor do Omnitrix nos simbolos dos Aliens",
                         &state.config.colors.recolor_alien_omnitrix);
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+        ImGui::Checkbox("Colorir Pele/Armadura de Aliens (Customizador por Alien)",
+                        &state.config.colors.alien_tint_enabled);
+        ImGui::BeginDisabled(!state.config.colors.alien_tint_enabled);
+        static constexpr std::pair<const char*, const char*> kAlienTargets[] = {
+            {"all", "Todos os Aliens"},
+            {"g_sf.xbx", "Swampfire"},
+            {"g_usf.xbx", "Ultimate Swampfire"},
+            {"g_hm.xbx", "Humungousaur"},
+            {"g_uhm.xbx", "Ultimate Humungousaur"},
+            {"g_bc.xbx", "Big Chill"},
+            {"g_ubc.xbx", "Ultimate Big Chill"},
+            {"g_ec.xbx", "Echo Echo"},
+            {"g_uec.xbx", "Ultimate Echo Echo"},
+            {"g_sm.xbx", "Spider Monkey"},
+            {"g_usm.xbx", "Ultimate Spider Monkey"},
+            {"g_ad.xbx", "Armodrillo"},
+            {"g_nr.xbx", "NRG"},
+            {"g_ts.xbx", "Terraspin"},
+            {"g_wh.xbx", "Water Hazard"},
+            {"g_af.xbx", "Ampfibian"},
+            {"g_ra.xbx", "Rath"},
+        };
+        const char* current_alien_label = "Todos os Aliens";
+        for (const auto& [k, lbl] : kAlienTargets) {
+          if (state.config.colors.alien_tint_target == k) {
+            current_alien_label = lbl;
+            break;
+          }
+        }
+        ImGui::SetNextItemWidth(260.0f);
+        if (ImGui::BeginCombo("Alien Alvo", current_alien_label)) {
+          for (const auto& [k, lbl] : kAlienTargets) {
+            const bool sel = (state.config.colors.alien_tint_target == k);
+            if (ImGui::Selectable(lbl, sel)) {
+              state.config.colors.alien_tint_target = k;
+            }
+            if (sel) {
+              ImGui::SetItemDefaultFocus();
+            }
+          }
+          ImGui::EndCombo();
+        }
+        float alien_col[3] = {
+            state.config.colors.alien_tint_r / 255.0f,
+            state.config.colors.alien_tint_g / 255.0f,
+            state.config.colors.alien_tint_b / 255.0f,
+        };
+        if (ImGui::ColorEdit3("Cor do Alien", alien_col)) {
+          state.config.colors.alien_tint_r =
+              std::clamp(static_cast<int>(alien_col[0] * 255.0f + 0.5f), 0, 255);
+          state.config.colors.alien_tint_g =
+              std::clamp(static_cast<int>(alien_col[1] * 255.0f + 0.5f), 0, 255);
+          state.config.colors.alien_tint_b =
+              std::clamp(static_cast<int>(alien_col[2] * 255.0f + 0.5f), 0, 255);
+        }
+        ImGui::EndDisabled();
         ImGui::EndDisabled();
         ImGui::EndChild();
 
@@ -1805,6 +1896,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             state.config.hardcore_mode) {
           state.config.god_mode = false;
         }
+        ImGui::Checkbox("Ativar Discord Rich Presence (exibe jogo e modo ativo no Discord)",
+                        &state.config.discord_rpc);
         ImGui::Spacing();
         ImGui::TextDisabled(
             "Protecoes de estabilidade ativas automaticamente: guarda contra ponteiro invalido na "
