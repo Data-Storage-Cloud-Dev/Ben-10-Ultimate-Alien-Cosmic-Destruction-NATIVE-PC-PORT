@@ -428,6 +428,9 @@ inline VaImportResult ImportVaAlienToCdMod(const std::filesystem::path& va_extra
     }
   }
 
+  // Extract VA vertex count so we can safely size Bank 22 (52 bytes/vertex skinning buffer)
+  const uint32_t va_num_verts = va_detail::ReadBE32(va_d.data() + va_mesh_entry->abs_offset + 4);
+
   // Rebuild CD g_<slot>.xbx
   std::vector<va_detail::VapsBuildItem> new_banks;
   new_banks.reserve(cd_outer.entries.size());
@@ -462,7 +465,8 @@ inline VaImportResult ImportVaAlienToCdMod(const std::filesystem::path& va_extra
         std::vector<va_detail::VapsBuildItem> items;
         for (const auto& e : b4.entries) {
           if (e.id == slot.cd_mesh_id) {
-            const uint32_t raw_sz = 0x0f000000u | static_cast<uint32_t>(cd_mesh_blob.size());
+            const uint32_t orig_hi = e.raw_size & 0xFF000000u;
+            const uint32_t raw_sz = orig_hi | static_cast<uint32_t>(cd_mesh_blob.size());
             items.push_back({e.id, raw_sz, cd_mesh_blob});
             mesh_replaced = true;
           } else {
@@ -480,6 +484,31 @@ inline VaImportResult ImportVaAlienToCdMod(const std::filesystem::path& va_extra
       bank_bytes = va_anim_bank9;
     } else if (bank.id == 13 && !va_anim_bank13.empty()) {
       bank_bytes = va_anim_bank13;
+    } else if (bank.id == 22) {
+      // Pad Bank 22 per-vertex skinning/morph buffer so high-vert VA meshes never OOB-read
+      va_detail::VapsArchive b22;
+      if (va_detail::ParseVaps(cd_g, bank.abs_offset, b22)) {
+        std::vector<va_detail::VapsBuildItem> items;
+        const size_t min_b22_bytes = static_cast<size_t>(va_num_verts) * 52u + 256u;
+        for (const auto& e : b22.entries) {
+          const size_t sz = e.raw_size & 0x00FFFFFFu;
+          if (e.abs_offset + sz <= cd_g.size()) {
+            std::vector<uint8_t> blob(cd_g.data() + e.abs_offset,
+                                      cd_g.data() + e.abs_offset + sz);
+            if (e.id == slot.cd_mesh_id && blob.size() < min_b22_bytes && blob.size() >= 132u) {
+              const size_t old_sz = blob.size();
+              blob.resize(min_b22_bytes, 0);
+              // Tile last valid 52-byte skinning record to avoid zero-weight/NaN skinning
+              for (size_t off = old_sz; off + 52u <= min_b22_bytes; off += 52u) {
+                std::memcpy(blob.data() + off, blob.data() + old_sz - 52u, 52u);
+              }
+            }
+            const uint32_t raw_sz = (e.raw_size & 0xFF000000u) | static_cast<uint32_t>(blob.size());
+            items.push_back({e.id, raw_sz, std::move(blob)});
+          }
+        }
+        bank_bytes = va_detail::BuildVaps(b22.flags, items, 0x80, b22.u5, b22.u6, b22.u13);
+      }
     } else if (bank.id == 12 && !va_skel_blob.empty()) {
       va_detail::VapsArchive b12;
       if (va_detail::ParseVaps(cd_g, bank.abs_offset, b12)) {

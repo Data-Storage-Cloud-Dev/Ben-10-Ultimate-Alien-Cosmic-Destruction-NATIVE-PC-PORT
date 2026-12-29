@@ -75,7 +75,7 @@ if (COSMIC_USE_PREGENERATED)
   target_compile_definitions(
     cosmic_recomp_common
     PRIVATE
-      COSMIC_BUILD_VERSION="1.0.0"
+      COSMIC_BUILD_VERSION="1.0.1"
       COSMIC_GIT_COMMIT="${COSMIC_GIT_COMMIT}"
       REXGLUE_BUILD_CONFIG="$<CONFIG>"
   )
@@ -106,7 +106,7 @@ if (COSMIC_USE_PREGENERATED)
   target_compile_definitions(
     cosmic_recomp
     PRIVATE
-      COSMIC_BUILD_VERSION="1.0.0"
+      COSMIC_BUILD_VERSION="1.0.1"
       COSMIC_GIT_COMMIT="${COSMIC_GIT_COMMIT}"
   )
   target_link_libraries(
@@ -132,7 +132,7 @@ else ()
   target_compile_definitions(
     cosmic_recomp_common
     PRIVATE
-      COSMIC_BUILD_VERSION="1.0.0"
+      COSMIC_BUILD_VERSION="1.0.1"
       COSMIC_GIT_COMMIT="${COSMIC_GIT_COMMIT}"
       REXGLUE_BUILD_CONFIG="$<CONFIG>"
   )
@@ -147,7 +147,7 @@ else ()
   target_compile_definitions(
     cosmic_recomp
     PRIVATE
-      COSMIC_BUILD_VERSION="1.0.0"
+      COSMIC_BUILD_VERSION="1.0.1"
       COSMIC_GIT_COMMIT="${COSMIC_GIT_COMMIT}"
   )
   target_link_libraries(cosmic_recomp PRIVATE cosmic_recomp_common)
