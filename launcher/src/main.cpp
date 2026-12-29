@@ -37,6 +37,7 @@
 #include "save_profiles.h"
 #include "updater.h"
 #include "omnitrix_emblem.h"
+#include "va_alien_importer.h"
 
 #ifndef COSMIC_BUILD_VERSION
 #define COSMIC_BUILD_VERSION "0.1.0"
@@ -1719,6 +1720,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           } else {
             state.SetToast("Erro ao exportar scripts: " + err, true, now_sec);
           }
+        }
         ImGui::SameLine();
         if (ImGui::Button("Inspecionar .xbx (Cross-Game)")) {
           state.SyncConfigFromBuffers();
@@ -1733,9 +1735,132 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             state.SetToast("Erro: " + err, true, now_sec);
           }
         }
-        }
 
-        ImGui::SameLine(0.0f, 16.0f);
+        ImGui::Spacing();
+        ImGui::BeginChild("##VaAlienImporterCard", ImVec2(0, 0),
+                          ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+        ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f),
+                           "Importador Cross-Game de Aliens (Vilgax Attacks -> Cosmic Destruction)");
+        ImGui::Separator();
+        {
+          static std::array<char, 512> va_extracted_buf{};
+          static bool va_path_init = false;
+          static int selected_va_alien = 0;
+          static int selected_cd_slot = 0;
+          static bool import_va_skel = false;
+
+          if (!va_path_init) {
+            va_path_init = true;
+            // Auto-detect sibling Vilgax Attacks extracted/ folder if available
+            const auto candidate = state.exe_dir.parent_path() /
+                                   "Ben 10 - Alien Force - Vilgax Attacks" / "extracted";
+            std::error_code ec;
+            if (std::filesystem::exists(candidate / "l_bell" / "l_bell_d.xbx", ec)) {
+              const auto s = cosmic::PathToUtf8(candidate);
+              std::snprintf(va_extracted_buf.data(), va_extracted_buf.size(), "%s", s.c_str());
+            }
+          }
+
+          ImGui::TextDisabled("Pasta extracted/ do Vilgax Attacks (100% local, nao altera arquivos originais):");
+          ImGui::SetNextItemWidth(std::max(260.0f, ImGui::GetContentRegionAvail().x - 110.0f));
+          ImGui::InputTextWithHint("##VaExtractedPath",
+                                   "C:\\...\\Ben 10 - Alien Force - Vilgax Attacks\\extracted",
+                                   va_extracted_buf.data(), va_extracted_buf.size());
+          ImGui::SameLine();
+          if (ImGui::Button("Procurar...##VaDir")) {
+            std::filesystem::path picked;
+            if (BrowseForFolder(hwnd, L"Selecione a pasta extracted/ do Vilgax Attacks",
+                                state.exe_dir.parent_path(), picked)) {
+              const auto s = cosmic::PathToUtf8(picked);
+              std::snprintf(va_extracted_buf.data(), va_extracted_buf.size(), "%s", s.c_str());
+            }
+          }
+
+          const auto& va_catalog = cosmic::GetVaAlienCatalog();
+          const auto& cd_slots = cosmic::GetCdSlotCatalog();
+
+          ImGui::SetNextItemWidth(175.0f);
+          if (ImGui::BeginCombo("Alien (VA)##VaAlien", va_catalog[selected_va_alien].display_name)) {
+            for (int ai = 0; ai < static_cast<int>(va_catalog.size()); ++ai) {
+              const bool sel = (ai == selected_va_alien);
+              if (ImGui::Selectable(va_catalog[ai].display_name, sel)) {
+                selected_va_alien = ai;
+                // Auto-select recommended CD slot
+                for (int si = 0; si < static_cast<int>(cd_slots.size()); ++si) {
+                  if (std::strcmp(cd_slots[si].filename, va_catalog[ai].default_cd_slot) == 0) {
+                    selected_cd_slot = si;
+                    break;
+                  }
+                }
+              }
+              if (sel) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+          }
+          ImGui::SameLine();
+          ImGui::SetNextItemWidth(195.0f);
+          if (ImGui::BeginCombo("Slot Alvo (CD)##CdSlot", cd_slots[selected_cd_slot].display_name)) {
+            for (int si = 0; si < static_cast<int>(cd_slots.size()); ++si) {
+              const bool sel = (si == selected_cd_slot);
+              if (ImGui::Selectable(cd_slots[si].display_name, sel)) {
+                selected_cd_slot = si;
+              }
+              if (sel) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+          }
+          ImGui::SameLine();
+          ImGui::Checkbox("Esqueleto VA", &import_va_skel);
+
+          if (ImGui::Button("Importar Alien Selecionado")) {
+            state.SyncConfigFromBuffers();
+            const auto cd_root = cosmic::ResolvePathRelativeTo(state.exe_dir, state.config.game_root);
+            const auto va_root = std::filesystem::path(va_extracted_buf.data());
+            const auto r = cosmic::ImportVaAlienToCdMod(
+                va_root, cd_root, state.mods_dir,
+                va_catalog[selected_va_alien], cd_slots[selected_cd_slot], import_va_skel);
+            if (r.ok) {
+              state.RefreshMods();
+              state.SetToast(r.message, false, now_sec);
+            } else {
+              state.SetToast(r.message, true, now_sec);
+            }
+          }
+          ImGui::SameLine();
+          ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.13f, 0.50f, 0.24f, 1.00f));
+          ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.17f, 0.64f, 0.32f, 1.00f));
+          if (ImGui::Button("Importar Todos os 5 Aliens (VA)")) {
+            state.SyncConfigFromBuffers();
+            const auto cd_root = cosmic::ResolvePathRelativeTo(state.exe_dir, state.config.game_root);
+            const auto va_root = std::filesystem::path(va_extracted_buf.data());
+            int ok_cnt = 0;
+            std::string last_err;
+            for (const auto& al : va_catalog) {
+              const cosmic::CdSlotDef* tgt = &cd_slots[0];
+              for (const auto& sl : cd_slots) {
+                if (std::strcmp(sl.filename, al.default_cd_slot) == 0) {
+                  tgt = &sl;
+                  break;
+                }
+              }
+              const auto r = cosmic::ImportVaAlienToCdMod(va_root, cd_root, state.mods_dir,
+                                                          al, *tgt, import_va_skel);
+              if (r.ok) ++ok_cnt;
+              else last_err = r.message;
+            }
+            state.RefreshMods();
+            if (ok_cnt == static_cast<int>(va_catalog.size())) {
+              state.SetToast("Todos os 5 aliens do VA (Chromastone, Jetray, Goop, Cannonbolt, Brainstorm) importados para mods/!", false, now_sec);
+            } else if (ok_cnt > 0) {
+              state.SetToast("Importados " + std::to_string(ok_cnt) + "/5 aliens. Ultimo erro: " + last_err, true, now_sec);
+            } else {
+              state.SetToast("Erro na importacao: " + last_err, true, now_sec);
+            }
+          }
+          ImGui::PopStyleColor(2);
+        }
+        ImGui::EndChild();
+
         ImGui::TextDisabled("Ativos: %zu / Encontrados: %zu  (ordem de cima tem maior prioridade)",
                             state.config.enabled_mods.size(), state.discovered_mods.size());
 
