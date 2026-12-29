@@ -29,12 +29,15 @@ struct CdSlotDef {
 };
 
 inline const std::vector<VaAlienDef>& GetVaAlienCatalog() {
+  // Default slots chosen to strictly satisfy (va_bones <= cd_bones) and 1-submesh (0x0f) layout:
+  // Chromastone(51)->Rath(51), Jetray(53)->Humungousaur(53), Goop(55)->Spidermonkey(61),
+  // Cannonbolt(45)->Swampfire(45), Brainstorm(50)->Echo Echo(52).
   static const std::vector<VaAlienDef> kCatalog = {
       {"chromastone", "Chromastone", "global/a_cs.xbx", "g_ra.xbx", 0x3720129fu, 0xfa24d9c3u},
-      {"jetray",      "Jetray",      "global/a_jr.xbx", "g_bc.xbx", 0x329772a9u, 0x7efe7b3bu},
-      {"goop",        "Goop",        "global/a_gp.xbx", "g_ec.xbx", 0x6faa2c8au, 0x76660d8au},
-      {"cannonbolt",  "Cannonbolt",  "global/a_cb.xbx", "g_ad.xbx", 0x8b21e1f6u, 0x58ec2e03u},
-      {"brainstorm",  "Brainstorm",  "global/a_bs.xbx", "g_af.xbx", 0x8156d771u, 0x529b1884u},
+      {"jetray",      "Jetray",      "global/a_jr.xbx", "g_hm.xbx", 0x329772a9u, 0x7efe7b3bu},
+      {"goop",        "Goop",        "global/a_gp.xbx", "g_sm.xbx", 0x6faa2c8au, 0x76660d8au},
+      {"cannonbolt",  "Cannonbolt",  "global/a_cb.xbx", "g_sf.xbx", 0x8b21e1f6u, 0x58ec2e03u},
+      {"brainstorm",  "Brainstorm",  "global/a_bs.xbx", "g_ec.xbx", 0x8156d771u, 0x529b1884u},
   };
   return kCatalog;
 }
@@ -166,18 +169,28 @@ inline std::vector<uint8_t> BuildVaps(uint32_t flags,
   const size_t hdr_align = std::max<size_t>(0x80, std::min<size_t>(payload_align, 0x100));
   const size_t hdr_sz = AlignUp(raw_hdr_end, hdr_align);
 
-  std::vector<uint8_t> payload;
-  struct Rec { uint32_t id, raw_sz, rel_off; };
-  std::vector<Rec> recs;
-  recs.reserve(ne);
+  // Write payloads in ascending ID order (matching original Papaya disk layout),
+  // while keeping hash-table entry records ordered by (id % nb).
+  std::vector<size_t> disk_order(items.size());
+  for (size_t i = 0; i < items.size(); ++i) disk_order[i] = i;
+  std::sort(disk_order.begin(), disk_order.end(),
+            [&](size_t a, size_t b) { return items[a].id < items[b].id; });
 
-  for (size_t idx : ordered) {
+  std::vector<uint8_t> payload;
+  std::vector<uint32_t> item_rel_off(items.size(), 0);
+  for (size_t idx : disk_order) {
     const auto& it = items[idx];
-    const uint32_t rel_off = static_cast<uint32_t>(payload.size());
+    item_rel_off[idx] = static_cast<uint32_t>(payload.size());
     payload.insert(payload.end(), it.blob.begin(), it.blob.end());
     const size_t padded = AlignUp(payload.size(), payload_align);
     if (padded > payload.size()) payload.resize(padded, 0);
-    recs.push_back({it.id, it.raw_size, rel_off});
+  }
+
+  struct Rec { uint32_t id, raw_sz, rel_off; };
+  std::vector<Rec> recs;
+  recs.reserve(ne);
+  for (size_t idx : ordered) {
+    recs.push_back({items[idx].id, items[idx].raw_size, item_rel_off[idx]});
   }
 
   std::vector<uint8_t> out(hdr_sz + payload.size(), 0);
@@ -289,12 +302,24 @@ inline bool ConvertVaMeshToCd(const uint8_t* va_mesh, size_t va_len,
 
 inline std::vector<uint8_t> ConvertVaTexToCd(const uint8_t* va_tex, size_t va_len) {
   std::vector<uint8_t> out(va_tex, va_tex + va_len);
-  if (out.size() >= 32) {
-    WriteBE32(out.data() + 0x00, 0x90434000u);
-    if (out[4] == 0x01 && out[5] == 0x3c) out[5] = 0x1c;
-    out[10] = 0x01; // 1 mip level (base mip stored in VA l_bell_t)
-    out[11] = 0x01;
-    WriteBE32(out.data() + 0x1c, 0x00000005u);
+  if (out.size() >= 128) {
+    // Preserve out[6..9] (width, height) and out[10..11] (log2(width), log2(height))!
+    const uint16_t w = ReadBE16(out.data() + 6);
+    const uint16_t h = ReadBE16(out.data() + 8);
+    const size_t data_bytes = out.size() - 128u;
+    const size_t dxt1_base = (static_cast<size_t>(w) * static_cast<size_t>(h)) / 2u;
+    const bool is_dxt5 = (dxt1_base > 0 && data_bytes >= dxt1_base * 2u);
+    if (is_dxt5) {
+      WriteBE32(out.data() + 0x00, 0xA0848000u);
+      out[4] = 0x01;
+      out[5] = 0x22;
+    } else {
+      WriteBE32(out.data() + 0x00, 0x90434000u);
+      out[4] = 0x01;
+      out[5] = 0x1c;
+    }
+    // Offset +0x1c is mipmap count: VA l_bell_t stores exactly 1 base mip level!
+    WriteBE32(out.data() + 0x1c, 0x00000001u);
   }
   return out;
 }
@@ -465,8 +490,8 @@ inline VaImportResult ImportVaAlienToCdMod(const std::filesystem::path& va_extra
         std::vector<va_detail::VapsBuildItem> items;
         for (const auto& e : b4.entries) {
           if (e.id == slot.cd_mesh_id) {
-            const uint32_t orig_hi = e.raw_size & 0xFF000000u;
-            const uint32_t raw_sz = orig_hi | static_cast<uint32_t>(cd_mesh_blob.size());
+            // 0x0f is the exact CD high-byte flag for a 1-submesh (0x68-byte) mesh record
+            const uint32_t raw_sz = 0x0f000000u | static_cast<uint32_t>(cd_mesh_blob.size());
             items.push_back({e.id, raw_sz, cd_mesh_blob});
             mesh_replaced = true;
           } else {
@@ -485,23 +510,30 @@ inline VaImportResult ImportVaAlienToCdMod(const std::filesystem::path& va_extra
     } else if (bank.id == 13 && !va_anim_bank13.empty()) {
       bank_bytes = va_anim_bank13;
     } else if (bank.id == 22) {
-      // Pad Bank 22 per-vertex skinning/morph buffer so high-vert VA meshes never OOB-read
+      // Rebuild Bank 22 per-vertex skinning/morph buffer with exact header vertex counts (+0x48/+0x4C)
+      // and exact payload size (80 + va_num_verts * 52) so high-vert VA meshes never OOB-read.
       va_detail::VapsArchive b22;
       if (va_detail::ParseVaps(cd_g, bank.abs_offset, b22)) {
         std::vector<va_detail::VapsBuildItem> items;
-        const size_t min_b22_bytes = static_cast<size_t>(va_num_verts) * 52u + 256u;
+        const size_t exact_b22_bytes = 80u + static_cast<size_t>(va_num_verts) * 52u;
         for (const auto& e : b22.entries) {
           const size_t sz = e.raw_size & 0x00FFFFFFu;
           if (e.abs_offset + sz <= cd_g.size()) {
             std::vector<uint8_t> blob(cd_g.data() + e.abs_offset,
                                       cd_g.data() + e.abs_offset + sz);
-            if (e.id == slot.cd_mesh_id && blob.size() < min_b22_bytes && blob.size() >= 132u) {
+            if (e.id == slot.cd_mesh_id && blob.size() >= 132u) {
               const size_t old_sz = blob.size();
-              blob.resize(min_b22_bytes, 0);
-              // Tile last valid 52-byte skinning record to avoid zero-weight/NaN skinning
-              for (size_t off = old_sz; off + 52u <= min_b22_bytes; off += 52u) {
-                std::memcpy(blob.data() + off, blob.data() + old_sz - 52u, 52u);
+              if (old_sz < exact_b22_bytes) {
+                blob.resize(exact_b22_bytes, 0);
+                // Tile last valid 52-byte skinning record to avoid zero-weight/NaN skinning
+                for (size_t off = old_sz; off + 52u <= exact_b22_bytes; off += 52u) {
+                  std::memcpy(blob.data() + off, blob.data() + old_sz - 52u, 52u);
+                }
+              } else if (old_sz > exact_b22_bytes) {
+                blob.resize(exact_b22_bytes);
               }
+              va_detail::WriteBE32(blob.data() + 0x48u, va_num_verts);
+              va_detail::WriteBE32(blob.data() + 0x4Cu, va_num_verts);
             }
             const uint32_t raw_sz = (e.raw_size & 0xFF000000u) | static_cast<uint32_t>(blob.size());
             items.push_back({e.id, raw_sz, std::move(blob)});

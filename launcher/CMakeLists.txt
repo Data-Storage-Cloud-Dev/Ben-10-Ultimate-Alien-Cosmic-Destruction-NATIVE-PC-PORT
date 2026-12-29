@@ -59,7 +59,7 @@ target_compile_definitions(
     _UNICODE
     NOMINMAX
     WIN32_LEAN_AND_MEAN
-    COSMIC_BUILD_VERSION="1.0.1"
+    COSMIC_BUILD_VERSION="1.0.2"
     COSMIC_GIT_COMMIT="${COSMIC_GIT_COMMIT}"
 )
 

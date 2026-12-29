@@ -153,7 +153,7 @@ std::unique_ptr<rex::ui::IDialog> CreateSpeedrunTimerOverlay(rex::ui::IUISystem&
 
 constexpr rex::ui::OverlayConfig kMetricsOverlayConfig[] = {
     {"metrics", {rex::VirtualKey::kF10}, CreateMetricsOverlay},
-    {"mod_menu", {rex::VirtualKey::kF4}, CreateInGameMenuOverlay},
+    {"mod_menu", {rex::VirtualKey::kF2}, CreateInGameMenuOverlay},
     {"speedrun_timer", {rex::VirtualKey::kF6}, CreateSpeedrunTimerOverlay},
     {"gameplay_hotkeys", {}, CreateHotkeyListener},
 };

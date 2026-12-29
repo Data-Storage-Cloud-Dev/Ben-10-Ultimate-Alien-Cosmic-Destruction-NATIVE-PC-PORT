@@ -2276,13 +2276,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         ImGui::Separator();
         ImGui::Spacing();
         ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f),
-                           "Avancado: Combate, Filtros, Speedrun & Menu In-Game (F4)");
-        ImGui::Checkbox("Master Control (troca rapida sem voltar a ser Ben)", &state.config.master_control);
-        ImGui::SameLine();
-        ImGui::Checkbox("Alien Randomizer", &state.config.alien_randomizer);
-        ImGui::SetNextItemWidth(220.0f);
-        ImGui::SliderFloat("Velocidade do Jogo", &state.config.game_speed, 0.5f, 2.0f, "%.2fx");
-        ImGui::SameLine();
+                           "Avancado: Filtros Visuais, Speedrun (F6) & Menu In-Game (F2)");
         if (ImGui::Button("Modo Albedo 1-Clique")) {
           state.config.colors.enabled = true;
           state.config.colors.jacket_r = 200; state.config.colors.jacket_g = 32; state.config.colors.jacket_b = 32;
@@ -2294,11 +2288,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         static constexpr const char* kPhotoFilters[] = {
             "Original", "Noir (Cinematografico)", "Retro Sepia", "Alto Contraste", "Omnitrix Night"};
         ImGui::SetNextItemWidth(220.0f);
-        ImGui::Combo("Filtro Visual (F4)", &state.config.photo_filter, kPhotoFilters, 5);
+        ImGui::Combo("Filtro Visual (F2)", &state.config.photo_filter, kPhotoFilters, 5);
         ImGui::Checkbox("Exibir Cronometro Speedrun RTA (F6)", &state.config.speedrun_timer);
         ImGui::SameLine();
         ImGui::Checkbox("Pop-ups de Conquistas (Omnitrix Toast)", &state.config.achievements_toast);
-        ImGui::TextDisabled("Dica: aperte F4 dentro do jogo para abrir o Menu Rapido de Mods!");
+        ImGui::TextDisabled("Dica: aperte F2 dentro do jogo para abrir o Menu Rapido de Mods!");
         ImGui::Spacing();
         ImGui::TextDisabled(
             "Protecoes de estabilidade ativas automaticamente: guarda contra ponteiro invalido na "
