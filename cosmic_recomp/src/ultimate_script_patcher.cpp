@@ -24,13 +24,20 @@ constexpr float kRechargeDurationSec = 20.0f;
 constexpr float kBenFormId = 17.0f;
 
 // Normal -> Ultimate form ID pairs in Ben 10 Ultimate Alien: Cosmic Destruction.
-constexpr std::array<std::pair<uint32_t, uint32_t>, 5> kUltimatePairs = {{
-    {1u, 15u},  // Spider Monkey -> Ultimate Spider Monkey
-    {2u, 13u},  // Humungousaur -> Ultimate Humungousaur
-    {3u, 14u},  // Echo Echo -> Ultimate Echo Echo
-    {4u, 12u},  // Swampfire -> Ultimate Swampfire
-    {5u, 16u},  // Big Chill -> Ultimate Big Chill
+// Form 23 -> 24 (Cannonbolt -> Ultimate Cannonbolt) is dynamically enabled when installed.
+constexpr std::array<std::pair<uint32_t, uint32_t>, 6> kUltimatePairs = {{
+    {1u, 15u},   // Spider Monkey -> Ultimate Spider Monkey
+    {2u, 13u},   // Humungousaur -> Ultimate Humungousaur
+    {3u, 14u},   // Echo Echo -> Ultimate Echo Echo
+    {4u, 12u},   // Swampfire -> Ultimate Swampfire
+    {5u, 16u},   // Big Chill -> Ultimate Big Chill
+    {23u, 24u},  // Cannonbolt -> Ultimate Cannonbolt (when expansion is installed)
 }};
+
+// Candidate alien form IDs for Master Control wheel paging (stock 1..11 + expansion 19..23).
+constexpr std::array<uint32_t, 16> kMasterControlCandidates = {
+    1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u, 19u, 20u, 21u, 22u, 23u,
+};
 
 uint32_t ReadBE32(const uint8_t* p) {
   return (static_cast<uint32_t>(p[0]) << 24) | (static_cast<uint32_t>(p[1]) << 16) |
@@ -282,11 +289,23 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
   constexpr std::string_view kGCooldown = "ua_ult_cooldown";
   constexpr std::string_view kGLoadActive = "ua_ult_load_active";
   constexpr std::string_view kGLoadNext = "ua_ult_load_next";
+  constexpr std::string_view kGLoadCount = "ua_ult_load_count";
   constexpr std::string_view kGLoadPending = "ua_ult_load_pending";
   constexpr std::string_view kGPairPending = "ua_ult_pair_pending";
   constexpr std::string_view kGForms = "ua_ult_forms";
   constexpr std::string_view kGOwnsGate = "ua_ult_owns_gate";
   constexpr std::string_view kGBridge = "ua_ult_bridge";
+
+  // Master Control wheel paging globals
+  constexpr std::string_view kGMcActive = "ua_mc_active";
+  constexpr std::string_view kGMcReady = "ua_mc_ready";
+  constexpr std::string_view kGMcBase = "ua_mc_base";
+  constexpr std::string_view kGMcExtra = "ua_mc_extra";
+  constexpr std::string_view kGMcCount = "ua_mc_count";
+  constexpr std::string_view kGMcNext = "ua_mc_next";
+  constexpr std::string_view kGMcPending = "ua_mc_pending";
+  constexpr std::string_view kGMcPair = "ua_mc_pair";
+  constexpr std::string_view kGMcPage = "ua_mc_page";
 
   constexpr std::string_view kFnInitBridge = "UaUltInitBridge";
   constexpr std::string_view kFnLoad = "UaUltLoad";
@@ -297,11 +316,17 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
   constexpr std::string_view kFnReturnBen = "UaUltReturnBen";
   constexpr std::string_view kFnRequest = "UaUltRequest";
   constexpr std::string_view kFnGameplayMods = "UaGameplayMods";
+  constexpr std::string_view kFnMcLoad = "UaMcLoad";
+  constexpr std::string_view kFnMcLoadNext = "UaMcLoadNext";
+  constexpr std::string_view kFnMcLoaded = "UaMcLoaded";
+  constexpr std::string_view kFnMcRestore = "UaMcRestore";
+  constexpr std::string_view kFnMcUnload = "UaMcUnload";
+  constexpr std::string_view kFnMcUpdate = "UaMcUpdate";
   constexpr std::string_view kFnUpdate = "UaUltUpdate";
 
   std::vector<DsRecord> out;
 
-  // 1. UaUltInitBridge(): ensures our bridge table & 3 numeric fields exist so GetField (opcode 0x17)
+  // 1. UaUltInitBridge(): ensures our bridge table & numeric fields exist so GetField (opcode 0x17)
   // always routes through sub_82239138 in cosmic_recomp_hooks.cpp.
   {
     VmBuilder b;
@@ -319,16 +344,19 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
     b.PutField(28, kBridgeInfEnergyId, 1);
     b.PutField(28, kBridgeGodModeId, 1);
     b.PutField(28, kBridgeHardcoreId, 1);
+    b.PutField(28, kBridgeMasterControlId, 1);
+    b.PutField(28, kBridgeWheelPageId, 1);
     b.PutGlobal(28, kGBridge);
     b.Label("done");
     b.Return();
     out.push_back({DsCrc32Lower(kFnInitBridge), 0u, b.Finish()});
   }
 
-  // 2. UaUltLoad(): queues sequential preload of the 5 Ultimate forms for the current mission.
+  // 2. UaUltLoad(): queues sequential preload of all available Ultimate forms (5 stock + UCB if installed).
   {
     VmBuilder b;
     b.CallGlobal(kFnInitBridge);
+    b.CallGlobal(kFnMcLoad);
     b.GetGlobal(28, kGBridge);
     b.GetField(0, 28, kBridgeUltEnabledId);
     b.Num(1, 1.0f);
@@ -340,13 +368,34 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
     b.Jump("end");
 
     b.Label("start");
+    b.NewTable(0);
+    b.PutGlobal(0, kGForms);
+    b.GetGlobal(5, "gFormData");
+    b.JumpIfFalse(5, "end");
+    b.Num(3, 0.0f);  // count
+    for (size_t i = 0; i < kUltimatePairs.size(); ++i) {
+      const std::string skip_lbl = "ult_skip_" + std::to_string(i);
+      b.Num(2, static_cast<float>(kUltimatePairs[i].second));
+      b.GetIndex(6, 5, 2);
+      b.JumpIfFalse(6, skip_lbl);
+      b.Num(1, 1.0f);
+      b.BinOp(0x0Au, 3, 3, 1);  // count += 1
+      b.PutIndex(0, 3, 2);
+      b.Label(skip_lbl);
+    }
+    b.Num(1, 0.0f);
+    b.BinOp(0x13u, 2, 3, 1);  // count > 0
+    b.JumpIfFalse(2, "end");
+    b.PutGlobal(3, kGLoadCount);
+    b.Num(1, 2.0f);
+    b.BinOp(0x0Cu, 4, 3, 1);  // total_pending = count * 2
+
     b.GetGlobal(0, 0x1729D192u);  // mission pending load counter
     b.JumpIfFalse(0, "no_gate");
     b.Num(1, 0.0f);
     b.BinOp(0x13u, 2, 0, 1);  // >
     b.JumpIfFalse(2, "no_gate");
-    b.Num(1, 10.0f);
-    b.BinOp(0x0Au, 0, 0, 1);  // +
+    b.BinOp(0x0Au, 0, 0, 4);  // + total_pending
     b.PutGlobal(0, 0x1729D192u);
     b.Bool(1, true);
     b.PutGlobal(1, kGOwnsGate);
@@ -357,8 +406,7 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
     b.PutGlobal(1, kGOwnsGate);
 
     b.Label("setup");
-    b.Num(1, 10.0f);
-    b.PutGlobal(1, kGLoadPending);
+    b.PutGlobal(4, kGLoadPending);
     b.Bool(1, true);
     b.PutGlobal(1, kGLoadActive);
     b.Bool(1, false);
@@ -366,13 +414,6 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
     b.Num(1, 0.0f);
     b.PutGlobal(1, kGPhase);
 
-    b.NewTable(0);
-    b.PutGlobal(0, kGForms);
-    for (size_t i = 0; i < kUltimatePairs.size(); ++i) {
-      b.Num(1, static_cast<float>(i + 1));
-      b.Num(2, static_cast<float>(kUltimatePairs[i].second));
-      b.PutIndex(0, 1, 2);
-    }
     b.Num(1, 1.0f);
     b.PutGlobal(1, kGLoadNext);
     b.CallGlobal(kFnLoadNext);
@@ -385,8 +426,10 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
   {
     VmBuilder b;
     b.GetGlobal(0, kGLoadNext);
-    b.Num(1, 6.0f);
-    b.BinOp(0x12u, 2, 0, 1);  // <
+    b.GetGlobal(1, kGLoadCount);
+    b.Num(2, 1.0f);
+    b.BinOp(0x0Au, 1, 1, 2);  // count + 1
+    b.BinOp(0x12u, 2, 0, 1);  // next < count + 1
     b.JumpIfFalse(2, "end");
 
     b.Num(1, 1.0f);
@@ -463,6 +506,7 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
   // 5. UaUltUnload(): clean teardown when leaving a level.
   {
     VmBuilder b;
+    b.CallGlobal(kFnMcUnload);
     b.GetGlobal(0, kGLoadActive);
     b.JumpIfFalse(0, "clear");
 
@@ -622,6 +666,11 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
     b.Jump("end");
 
     b.Label("matched");
+    // Verify target form exists in gFormData (guards Form 24 when UCB expansion is absent)
+    b.GetGlobal(5, "gFormData");
+    b.JumpIfFalse(5, "end");
+    b.GetIndex(6, 5, 3);
+    b.JumpIfFalse(6, "end");
     b.PutGlobal(3, kGTarget);
     b.PutGlobal(0, 0xF495406Au);
     b.Num(1, 1.0f);
@@ -704,6 +753,7 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
     b.Label("alive");
     b.CallGlobal(kFnLoad);
     b.CallGlobal(kFnGameplayMods);
+    b.CallGlobal(kFnMcUpdate);
 
     // Phase state advancement
     b.GetGlobal(0, kGPhase);
@@ -869,13 +919,294 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
     out.push_back({DsCrc32Lower(kFnUpdate), 0u, b.Finish()});
   }
 
+  // 10. Master Control Wheel Paging (LT + RT cycles extra alien pages safely)
+  // 10a. UaMcRestore(): puts back the player's original 4 wheel slots.
+  {
+    VmBuilder b;
+    b.GetGlobal(0, kGMcBase);
+    b.JumpIfFalse(0, "end");
+    b.GetGlobal(1, "gFormHotKey");
+    b.JumpIfFalse(1, "end");
+    for (int i = 1; i <= 4; ++i) {
+      b.Num(2, static_cast<float>(i));
+      b.GetIndex(3, 0, 2);
+      b.GetIndex(4, 1, 2);
+      b.PutField(4, DsCrc32Lower("formID"), 3);
+    }
+    b.Num(1, 0.0f);
+    b.PutGlobal(1, kGMcPage);
+    b.Label("end");
+    b.Return();
+    out.push_back({DsCrc32Lower(kFnMcRestore), 0u, b.Finish()});
+  }
+
+  // 10b. UaMcLoad(): discovers all available extra aliens in gFormData and queues sequential load.
+  {
+    VmBuilder b;
+    b.GetGlobal(28, kGBridge);
+    b.JumpIfFalse(28, "end");
+    b.GetField(0, 28, kBridgeMasterControlId);
+    b.Num(1, 1.0f);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "end");
+    b.GetGlobal(0, kGMcActive);
+    b.JumpIfFalse(0, "start");
+    b.Jump("end");
+
+    b.Label("start");
+    b.GetGlobal(1, "gFormHotKey");
+    b.JumpIfFalse(1, "end");
+    b.GetGlobal(5, "gFormData");
+    b.JumpIfFalse(5, "end");
+
+    b.NewTable(0);  // base[1..4]
+    for (int i = 1; i <= 4; ++i) {
+      b.Num(2, static_cast<float>(i));
+      b.GetIndex(3, 1, 2);
+      b.JumpIfFalse(3, "end");
+      b.GetField(4, 3, "formID");
+      b.JumpIfFalse(4, "end");
+      b.PutIndex(0, 2, 4);
+    }
+    b.PutGlobal(0, kGMcBase);
+
+    b.NewTable(6);  // extra[1..count]
+    b.Num(7, 0.0f); // count
+    for (size_t idx = 0; idx < kMasterControlCandidates.size(); ++idx) {
+      const uint32_t fid = kMasterControlCandidates[idx];
+      const std::string skip_lbl = "mc_skip_" + std::to_string(fid);
+      b.Num(8, static_cast<float>(fid));
+      b.GetIndex(9, 5, 8);
+      b.JumpIfFalse(9, skip_lbl);  // only include forms present in gFormData
+      for (int s = 1; s <= 4; ++s) {
+        const std::string neq_lbl = "mc_neq_" + std::to_string(fid) + "_" + std::to_string(s);
+        b.Num(2, static_cast<float>(s));
+        b.GetIndex(10, 0, 2);
+        b.BinOp(0x10u, 11, 8, 10);
+        b.JumpIfFalse(11, neq_lbl);
+        b.Jump(skip_lbl);  // already in player's base 4
+        b.Label(neq_lbl);
+      }
+      b.Num(2, 1.0f);
+      b.BinOp(0x0Au, 7, 7, 2);  // count += 1
+      b.PutIndex(6, 7, 8);
+      b.Label(skip_lbl);
+    }
+
+    b.PutGlobal(6, kGMcExtra);
+    b.PutGlobal(7, kGMcCount);
+    b.Num(1, 0.0f);
+    b.BinOp(0x13u, 2, 7, 1);
+    b.JumpIfFalse(2, "end");
+
+    b.Num(1, 2.0f);
+    b.BinOp(0x0Cu, 4, 7, 1);  // pending = count * 2
+    b.PutGlobal(4, kGMcPending);
+    b.Bool(1, true);
+    b.PutGlobal(1, kGMcActive);
+    b.Bool(1, false);
+    b.PutGlobal(1, kGMcReady);
+    b.Num(1, 0.0f);
+    b.PutGlobal(1, kGMcPage);
+    b.Num(1, 1.0f);
+    b.PutGlobal(1, kGMcNext);
+    b.CallGlobal(kFnMcLoadNext);
+    b.Label("end");
+    b.Return();
+    out.push_back({DsCrc32Lower(kFnMcLoad), 0u, b.Finish()});
+  }
+
+  // 10c. UaMcLoadNext(): streams 1 extra alien's characterFile + desc pair at a time.
+  {
+    VmBuilder b;
+    b.GetGlobal(0, kGMcNext);
+    b.GetGlobal(1, kGMcCount);
+    b.Num(2, 1.0f);
+    b.BinOp(0x0Au, 1, 1, 2);
+    b.BinOp(0x12u, 2, 0, 1);  // next < count + 1
+    b.JumpIfFalse(2, "end");
+
+    b.Num(1, 1.0f);
+    b.BinOp(0x0Au, 1, 0, 1);
+    b.PutGlobal(1, kGMcNext);
+    b.Num(1, 2.0f);
+    b.PutGlobal(1, kGMcPair);
+
+    b.GetGlobal(3, kGMcExtra);
+    b.GetIndex(4, 3, 0);
+    b.GetGlobal(5, "gFormData");
+    b.GetIndex(6, 5, 4);
+    b.JumpIfFalse(6, "end");
+
+    b.GetGlobal(7, 0xF3D407B1u);
+    b.CallMethod(7, "getcurrentmission", {7}, 8);
+    b.GetGlobal(9, kFnMcLoaded);
+
+    b.GetGlobal(10, 0x0BFBFD2Du);
+    b.GetField(11, 6, "characterFile");
+    b.CallMethod(8, 0xBC35779Cu, {8, 10, 11, 9});
+
+    b.GetGlobal(10, 0x79C61E79u);
+    b.GetField(11, 6, 0x7FB535F8u);
+    b.CallMethod(8, 0x1A7328ABu, {8, 10, 11, 9});
+
+    b.Label("end");
+    b.Return();
+    out.push_back({DsCrc32Lower(kFnMcLoadNext), 0u, b.Finish()});
+  }
+
+  // 10d. UaMcLoaded(result): advances sequential extra alien stream.
+  {
+    VmBuilder b;
+    b.GetGlobal(1, kGMcActive);
+    b.JumpIfFalse(1, "end");
+    b.GetGlobal(1, kGMcPending);
+    b.Num(2, 0.0f);
+    b.BinOp(0x13u, 3, 1, 2);
+    b.JumpIfFalse(3, "end");
+    b.Num(2, 1.0f);
+    b.BinOp(0x0Bu, 1, 1, 2);
+    b.PutGlobal(1, kGMcPending);
+
+    b.GetGlobal(1, kGMcPair);
+    b.Num(2, 1.0f);
+    b.BinOp(0x0Bu, 1, 1, 2);
+    b.PutGlobal(1, kGMcPair);
+    b.Num(2, 0.0f);
+    b.BinOp(0x10u, 3, 1, 2);
+    b.JumpIfFalse(3, "end");
+
+    b.GetGlobal(1, kGMcPending);
+    b.BinOp(0x10u, 3, 1, 2);
+    b.JumpIfFalse(3, "next");
+    b.Bool(1, true);
+    b.PutGlobal(1, kGMcReady);
+    b.Jump("end");
+
+    b.Label("next");
+    b.CallGlobal(kFnMcLoadNext);
+    b.Label("end");
+    b.Return();
+    out.push_back({DsCrc32Lower(kFnMcLoaded), 1u, b.Finish()});
+  }
+
+  // 10e. UaMcUnload(): clean unload of extra Master Control aliens on level exit.
+  {
+    VmBuilder b;
+    b.GetGlobal(0, kGMcActive);
+    b.JumpIfFalse(0, "clear");
+    b.CallGlobal(kFnMcRestore);
+
+    b.GetGlobal(1, 0xF3D407B1u);
+    b.CallMethod(1, "getcurrentmission", {1}, 2);
+    b.GetGlobal(3, kGMcExtra);
+    b.GetGlobal(4, "gFormData");
+    b.GetGlobal(12, kGMcCount);
+    b.JumpIfFalse(12, "clear");
+
+    for (size_t i = 1; i <= kMasterControlCandidates.size(); ++i) {
+      const std::string done_lbl = "mc_un_skip_" + std::to_string(i);
+      b.Num(5, static_cast<float>(i));
+      b.BinOp(0x13u, 13, 5, 12);  // i > count
+      b.JumpIfFalse(13, "mc_un_do_" + std::to_string(i));
+      b.Jump("clear");
+      b.Label("mc_un_do_" + std::to_string(i));
+      b.GetIndex(6, 3, 5);
+      b.JumpIfFalse(6, done_lbl);
+      b.GetIndex(7, 4, 6);
+      b.JumpIfFalse(7, done_lbl);
+      b.GetGlobal(8, 0x93ACA275u);
+      b.GetField(9, 7, "character");
+      b.CallMethod(8, "removecharacter", {8, 9});
+      b.GetGlobal(8, 0x0BFBFD2Du);
+      b.GetField(9, 7, "characterFile");
+      b.Bool(10, true);
+      b.CallMethod(2, "unloaddata", {2, 8, 9, 10});
+      b.GetGlobal(8, 0x79C61E79u);
+      b.GetField(9, 7, 0x7FB535F8u);
+      b.CallMethod(2, "unloaddesc", {2, 8, 9});
+      b.Label(done_lbl);
+    }
+
+    b.Label("clear");
+    for (std::string_view g : {kGMcActive, kGMcReady, kGMcBase, kGMcExtra, kGMcCount, kGMcNext,
+                               kGMcPending, kGMcPair, kGMcPage}) {
+      b.Nil(1);
+      b.PutGlobal(1, g);
+    }
+    b.Return();
+    out.push_back({DsCrc32Lower(kFnMcUnload), 0u, b.Finish()});
+  }
+
+  // 10f. UaMcUpdate(): switches gFormHotKey[1..4].formID when LT + RT pages the wheel.
+  {
+    VmBuilder b;
+    b.GetGlobal(0, kGMcReady);
+    b.JumpIfFalse(0, "end");
+    b.GetGlobal(28, kGBridge);
+    b.JumpIfFalse(28, "end");
+    b.GetField(0, 28, kBridgeMasterControlId);
+    b.Num(1, 1.0f);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "end");
+
+    b.GetField(0, 28, kBridgeWheelPageId);  // desired page (0 = base, 1..N = extra pages)
+    b.GetGlobal(1, kGMcPage);
+    b.BinOp(0x11u, 2, 0, 1);  // !=
+    b.JumpIfFalse(2, "end");
+    b.PutGlobal(0, kGMcPage);
+
+    b.Num(1, 0.0f);
+    b.BinOp(0x10u, 2, 0, 1);
+    b.JumpIfFalse(2, "apply_extra");
+    b.CallGlobal(kFnMcRestore);
+    b.Jump("end");
+
+    b.Label("apply_extra");
+    b.GetGlobal(3, kGMcExtra);
+    b.GetGlobal(4, kGMcCount);
+    b.GetGlobal(5, "gFormHotKey");
+    b.GetGlobal(6, kGMcBase);
+    b.JumpIfFalse(3, "end");
+    b.JumpIfFalse(4, "end");
+    b.JumpIfFalse(5, "end");
+    // start_idx = (page - 1) * 4 + 1
+    b.Num(1, 1.0f);
+    b.BinOp(0x0Bu, 7, 0, 1);  // page - 1
+    b.Num(1, 4.0f);
+    b.BinOp(0x0Cu, 7, 7, 1);  // (page - 1) * 4
+    for (int slot = 1; slot <= 4; ++slot) {
+      const std::string fallback_lbl = "mc_fb_" + std::to_string(slot);
+      const std::string write_lbl = "mc_wr_" + std::to_string(slot);
+      b.Num(8, static_cast<float>(slot));
+      b.BinOp(0x0Au, 9, 7, 8);   // idx = (page - 1) * 4 + slot
+      b.BinOp(0x13u, 10, 9, 4);  // if idx > count -> wrap/fallback to base slot
+      b.JumpIfFalse(10, "mc_pick_" + std::to_string(slot));
+      b.Jump(fallback_lbl);
+      b.Label("mc_pick_" + std::to_string(slot));
+      b.GetIndex(11, 3, 9);
+      b.JumpIfFalse(11, fallback_lbl);
+      b.Jump(write_lbl);
+      b.Label(fallback_lbl);
+      b.GetIndex(11, 6, 8);
+      b.Label(write_lbl);
+      b.GetIndex(12, 5, 8);
+      b.PutField(12, DsCrc32Lower("formID"), 11);
+    }
+
+    b.Label("end");
+    b.Return();
+    out.push_back({DsCrc32Lower(kFnMcUpdate), 0u, b.Finish()});
+  }
+
   return out;
 }
 
 }  // namespace
 
 bool PatchGlobalsDsForUltimateAnytime(const std::vector<uint8_t>& original_ds,
-                                      std::vector<uint8_t>& out_patched) {
+                                      std::vector<uint8_t>& out_patched,
+                                      const std::vector<uint8_t>* extra_forms_ds) {
   out_patched.clear();
   if (original_ds.size() < 8u || ReadBE32(original_ds.data()) != kDsMagic) {
     REXLOG_WARN("UltimateAnytime: globals.ds magic mismatch");
@@ -934,6 +1265,41 @@ bool PatchGlobalsDsForUltimateAnytime(const std::vector<uint8_t>& original_ds,
   auto added = BuildUltimateAnytimeRecords();
   for (auto& rec : added) {
     recs.push_back(std::move(rec));
+  }
+
+  // Optional expansion form registration records (mods/cosmic_expansion/global/scripts/extra_forms.ds)
+  if (extra_forms_ds && extra_forms_ds->size() >= 8u &&
+      ReadBE32(extra_forms_ds->data()) == kDsMagic) {
+    const uint32_t extra_cnt = ReadBE32(extra_forms_ds->data() + 4u);
+    size_t epos = 8u;
+    size_t merged_cnt = 0;
+    for (uint32_t i = 0; i < extra_cnt; ++i) {
+      if (epos + 12u > extra_forms_ds->size()) break;
+      DsRecord erec;
+      erec.id = ReadBE32(extra_forms_ds->data() + epos);
+      erec.argc = ReadBE32(extra_forms_ds->data() + epos + 4u);
+      const uint32_t ewcnt = ReadBE32(extra_forms_ds->data() + epos + 8u);
+      epos += 12u;
+      if (epos + static_cast<size_t>(ewcnt) * 4u > extra_forms_ds->size()) break;
+      erec.words.resize(ewcnt);
+      for (uint32_t w = 0; w < ewcnt; ++w) {
+        erec.words[w] = ReadBE32(extra_forms_ds->data() + epos + static_cast<size_t>(w) * 4u);
+      }
+      epos += static_cast<size_t>(ewcnt) * 4u;
+      bool replaced = false;
+      for (auto& existing : recs) {
+        if (existing.id == erec.id) {
+          existing = std::move(erec);
+          replaced = true;
+          break;
+        }
+      }
+      if (!replaced) recs.push_back(std::move(erec));
+      ++merged_cnt;
+    }
+    if (merged_cnt > 0) {
+      REXLOG_INFO("CosmicExpansion: merged {} expansion VM record(s) into globals.ds", merged_cnt);
+    }
   }
 
   out_patched.reserve(original_ds.size() + 8192u);

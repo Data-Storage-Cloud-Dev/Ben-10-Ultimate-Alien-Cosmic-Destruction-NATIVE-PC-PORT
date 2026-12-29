@@ -456,14 +456,199 @@ class HostFileReader final : public rex::filesystem::IFileReader {
   std::vector<PatchedRegion> patches_;
 };
 
+void AppendBE32(std::vector<uint8_t>& out, uint32_t v) {
+  out.push_back(static_cast<uint8_t>((v >> 24) & 0xFFu));
+  out.push_back(static_cast<uint8_t>((v >> 16) & 0xFFu));
+  out.push_back(static_cast<uint8_t>((v >> 8) & 0xFFu));
+  out.push_back(static_cast<uint8_t>(v & 0xFFu));
+}
+
+// Translates global/scripts/xbx_us.txt in memory (100% portable across Windows/Linux/Android):
+// - "es", "fr", "de", "it" load the game's official localized table (xbx_sp/fr/ge/it.txt).
+// - "pt" applies built-in PT-BR translations (Latin-1 matching the game's bitmap font) and
+//   optionally merges mods/translations/pt_br.tsv ("ENGLISH<TAB>PORTUGUESE" per line).
+std::shared_ptr<const std::vector<uint8_t>> BuildTranslatedGameText(
+    const std::filesystem::path& scripts_dir, const std::filesystem::path& mods_dir,
+    const std::string& game_language) {
+  if (game_language.empty() || game_language == "original") {
+    return nullptr;
+  }
+
+  auto read_bytes = [](const std::filesystem::path& p, std::vector<uint8_t>& out) -> bool {
+    std::ifstream in(p, std::ios::binary | std::ios::ate);
+    if (!in.is_open()) return false;
+    const auto sz = in.tellg();
+    if (sz <= 4 || sz > 8 * 1024 * 1024) return false;
+    out.resize(static_cast<size_t>(sz));
+    in.seekg(0, std::ios::beg);
+    return static_cast<bool>(in.read(reinterpret_cast<char*>(out.data()), sz));
+  };
+
+  // Official European languages ship inside extracted/global/scripts/
+  const char* official_file = nullptr;
+  if (game_language == "es") official_file = "xbx_sp.txt";
+  else if (game_language == "fr") official_file = "xbx_fr.txt";
+  else if (game_language == "de") official_file = "xbx_ge.txt";
+  else if (game_language == "it") official_file = "xbx_it.txt";
+
+  if (official_file) {
+    auto buf = std::make_shared<std::vector<uint8_t>>();
+    if (read_bytes(scripts_dir / official_file, *buf) && buf->size() >= 4u &&
+        ReadBE32(buf->data()) == 0x1BADBABEu) {
+      REXLOG_INFO("GameLang: mapped xbx_us.txt -> '{}' ({} bytes)", official_file, buf->size());
+      return buf;
+    }
+    return nullptr;
+  }
+
+  if (game_language != "pt") {
+    return nullptr;
+  }
+
+  std::vector<uint8_t> us_raw;
+  if (!read_bytes(scripts_dir / "xbx_us.txt", us_raw) || us_raw.size() < 4u ||
+      ReadBE32(us_raw.data()) != 0x1BADBABEu) {
+    return nullptr;
+  }
+
+  // Built-in PT-BR dictionary (Latin-1 bytes for the Xbox 360 game font)
+  std::unordered_map<std::string, std::string> pt_map = {
+      {"CONTINUE", "CONTINUAR"},
+      {"Continue", "Continuar"},
+      {"NEW GAME", "NOVO JOGO"},
+      {"New Game", "Novo Jogo"},
+      {"LOAD GAME", "CARREGAR JOGO"},
+      {"Load Game", "Carregar Jogo"},
+      {"LEVEL SELECT", "SELE\xC7\xC3O DE FASE"},
+      {"Level Select", "Sele\xE7\xE3o de Fase"},
+      {"OPTIONS", "OP\xC7\xD5" "ES"},
+      {"Options", "Op\xE7\xF5" "es"},
+      {"CHEATS", "TRAPA\xC7" "AS"},
+      {"Cheats", "Trapa\xE7" "as"},
+      {"BONUS MATERIAL", "MATERIAL B\xD4NUS"},
+      {"Bonus Material", "Material B\xF4nus"},
+      {"CREDITS", "CR\xC9" "DITOS"},
+      {"Credits", "Cr\xE9" "ditos"},
+      {"RESUME", "CONTINUAR"},
+      {"Resume", "Continuar"},
+      {"RESUME GAME", "CONTINUAR JOGO"},
+      {"RESTART", "REINICIAR"},
+      {"Restart", "Reiniciar"},
+      {"RESTART CHECKPOINT", "REINICIAR CHECKPOINT"},
+      {"EXIT TO MAIN MENU", "SAIR PARA O MENU PRINCIPAL"},
+      {"QUIT TO MAIN MENU", "SAIR PARA O MENU PRINCIPAL"},
+      {"YES", "SIM"},
+      {"Yes", "Sim"},
+      {"NO", "N\xC3O"},
+      {"No", "N\xE3o"},
+      {"BACK", "VOLTAR"},
+      {"Back", "Voltar"},
+      {"SELECT", "SELECIONAR"},
+      {"Select", "Selecionar"},
+      {"UPGRADE FORMS", "MELHORAR FORMAS"},
+      {"Upgrade Forms", "Melhorar Formas"},
+      {"UPGRADES", "MELHORIAS"},
+      {"Upgrades", "Melhorias"},
+      {"CONTROLS", "CONTROLES"},
+      {"Controls", "Controles"},
+      {"AUDIO", "\xC1UDIO"},
+      {"Audio", "\xC1udio"},
+      {"SOUND", "SOM"},
+      {"Sound", "Som"},
+      {"MUSIC", "M\xDASICA"},
+      {"Music", "M\xFAsica"},
+      {"SFX", "EFEITOS"},
+      {"SUBTITLES", "LEGENDAS"},
+      {"Subtitles", "Legendas"},
+      {"VIBRATION", "VIBRA\xC7\xC3O"},
+      {"Vibration", "Vibra\xE7\xE3o"},
+      {"ON", "LIGADO"},
+      {"On", "Ligado"},
+      {"OFF", "DESLIGADO"},
+      {"Off", "Desligado"},
+      {"PAUSED", "PAUSADO"},
+      {"Paused", "Pausado"},
+      {"LOADING...", "CARREGANDO..."},
+      {"Loading...", "Carregando..."},
+      {"SAVING...", "SALVANDO..."},
+      {"PRESS START", "APERTE START"},
+      {"Press START", "Aperte START"},
+      {"The Catacombs", "As Catacumbas"},
+      {"THE CATACOMBS", "AS CATACUMBAS"},
+      {"Eiffel Tower", "Torre Eiffel"},
+      {"EIFFEL TOWER", "TORRE EIFFEL"},
+      {"Devil's Tower", "Torre do Diabo"},
+      {"DEVIL'S TOWER", "TORRE DO DIABO"},
+      {"The Great Wall", "A Grande Muralha"},
+      {"THE GREAT WALL", "A GRANDE MURALHA"},
+      {"Tokyo Nights", "Noites de T\xF3quio"},
+      {"TOKYO NIGHTS", "NOITES DE T\xD3QUIO"},
+      {"The Amazon", "A Amaz\xF4nia"},
+      {"THE AMAZON", "A AMAZ\xD4NIA"},
+      {"The Colosseum", "O Coliseu"},
+      {"THE COLOSSEUM", "O COLISEU"},
+      {"The Final Battle", "A Batalha Final"},
+      {"THE FINAL BATTLE", "A BATALHA FINAL"},
+      {"Total DNA: %d", "DNA Total: %d"},
+      {"Pickups %d/%d", "Itens %d/%d"},
+      {"GAME OVER", "FIM DE JOGO"},
+      {"MISSION COMPLETE", "MISS\xC3O CONCLU\xCD" "DA"},
+      {"CHECKPOINT REACHED", "CHECKPOINT ALCAN\xC7" "ADO"},
+  };
+
+  // Optional community/user TSV override: mods/translations/pt_br.tsv
+  if (!mods_dir.empty()) {
+    std::ifstream tsv(mods_dir / "translations" / "pt_br.tsv");
+    std::string line;
+    while (std::getline(tsv, line)) {
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      if (line.empty() || line[0] == '#') continue;
+      const size_t tab = line.find('\t');
+      if (tab == std::string::npos || tab == 0) continue;
+      pt_map[line.substr(0, tab)] = line.substr(tab + 1);
+    }
+  }
+
+  auto out = std::make_shared<std::vector<uint8_t>>();
+  out->reserve(us_raw.size() + 4096u);
+  AppendBE32(*out, 0x1BADBABEu);
+
+  size_t replaced = 0;
+  for (size_t at = 4u; at + 8u <= us_raw.size();) {
+    const uint32_t key = ReadBE32(us_raw.data() + at);
+    const uint32_t len = ReadBE32(us_raw.data() + at + 4u);
+    at += 8u;
+    if (len == 0u || len > us_raw.size() - at) {
+      return nullptr;
+    }
+    std::string str(reinterpret_cast<const char*>(us_raw.data() + at), len - 1u);
+    at += len;
+    if (auto it = pt_map.find(str); it != pt_map.end()) {
+      str = it->second;
+      ++replaced;
+    }
+    AppendBE32(*out, key);
+    AppendBE32(*out, static_cast<uint32_t>(str.size() + 1u));
+    out->insert(out->end(), str.begin(), str.end());
+    out->push_back(0u);
+  }
+
+  REXLOG_INFO("GameLang: built PT-BR in-memory xbx_us.txt ({} string(s) translated, {} bytes)",
+              replaced, out->size());
+  return out;
+}
+
 class FilteredHostFileProvider final : public rex::filesystem::IFileSystemProvider {
  public:
   FilteredHostFileProvider(std::filesystem::path root, bool skip_intro,
-                           const CustomColorsConfig& colors, bool ultimate_anytime)
+                           const CustomColorsConfig& colors, bool ultimate_anytime,
+                           std::string game_language, std::filesystem::path mods_dir)
       : root_(std::move(root)),
         skip_intro_(skip_intro),
         colors_(colors),
-        ultimate_anytime_(ultimate_anytime) {
+        ultimate_anytime_(ultimate_anytime),
+        game_language_(std::move(game_language)),
+        mods_dir_(std::move(mods_dir)) {
     IndexDirectory("", root_);
   }
 
@@ -521,6 +706,11 @@ class FilteredHostFileProvider final : public rex::filesystem::IFileSystemProvid
     if (key == "global\\scripts\\globals.ds" && patched_globals_ds_) {
       std::unique_ptr<rex::filesystem::IFileReader> reader =
           std::make_unique<MemoryFileReader>(patched_globals_ds_);
+      return rex::Ok(std::move(reader));
+    }
+    if (key == "global\\scripts\\xbx_us.txt" && translated_xbx_us_) {
+      std::unique_ptr<rex::filesystem::IFileReader> reader =
+          std::make_unique<MemoryFileReader>(translated_xbx_us_);
       return rex::Ok(std::move(reader));
     }
     std::ifstream in(it->second.host_path, std::ios::binary);
@@ -608,12 +798,37 @@ class FilteredHostFileProvider final : public rex::filesystem::IFileSystemProvid
             std::vector<uint8_t> raw(static_cast<size_t>(st.size));
             g_in.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size()));
             if (static_cast<size_t>(g_in.gcount()) == raw.size()) {
+              std::vector<uint8_t> extra_forms_buf;
+              const std::vector<uint8_t>* extra_ptr = nullptr;
+              if (!mods_dir_.empty()) {
+                const auto ef_path =
+                    mods_dir_ / "cosmic_expansion" / "global" / "scripts" / "extra_forms.ds";
+                std::ifstream ef_in(ef_path, std::ios::binary | std::ios::ate);
+                if (ef_in.is_open()) {
+                  const auto efsz = ef_in.tellg();
+                  if (efsz > 8 && efsz < 4 * 1024 * 1024) {
+                    extra_forms_buf.resize(static_cast<size_t>(efsz));
+                    ef_in.seekg(0, std::ios::beg);
+                    if (ef_in.read(reinterpret_cast<char*>(extra_forms_buf.data()), efsz)) {
+                      extra_ptr = &extra_forms_buf;
+                    }
+                  }
+                }
+              }
               auto patched = std::make_shared<std::vector<uint8_t>>();
-              if (PatchGlobalsDsForUltimateAnytime(raw, *patched)) {
+              if (PatchGlobalsDsForUltimateAnytime(raw, *patched, extra_ptr)) {
                 patched_globals_ds_ = std::move(patched);
                 st.size = patched_globals_ds_->size();
               }
             }
+          }
+        }
+        if (key == "global\\scripts\\xbx_us.txt" && !game_language_.empty() &&
+            game_language_ != "original") {
+          if (auto translated =
+                  BuildTranslatedGameText(entry.path().parent_path(), mods_dir_, game_language_)) {
+            translated_xbx_us_ = std::move(translated);
+            st.size = translated_xbx_us_->size();
           }
         }
         st.allocation_size =
@@ -637,7 +852,10 @@ class FilteredHostFileProvider final : public rex::filesystem::IFileSystemProvid
   bool skip_intro_ = false;
   CustomColorsConfig colors_;
   bool ultimate_anytime_ = false;
+  std::string game_language_;
+  std::filesystem::path mods_dir_;
   std::shared_ptr<const std::vector<uint8_t>> patched_globals_ds_;
+  std::shared_ptr<const std::vector<uint8_t>> translated_xbx_us_;
   std::unordered_map<std::string, Node> nodes_;
   std::unordered_map<std::string, std::vector<rex::filesystem::FileStat>> children_;
   size_t skipped_intros_ = 0;
@@ -685,20 +903,21 @@ std::vector<rex::filesystem::MountSource> BuildModVfsOverlays(
 
 std::shared_ptr<rex::filesystem::IFileSystemProvider> CreateCosmicGameProvider(
     const std::filesystem::path& game_root, bool skip_intro, const CustomColorsConfig& colors,
-    bool ultimate_anytime) {
+    bool ultimate_anytime, const std::string& game_language,
+    const std::filesystem::path& mods_dir) {
   std::error_code ec;
   if (!std::filesystem::exists(game_root, ec) || !std::filesystem::is_directory(game_root, ec)) {
     REXLOG_WARN("CosmicVFS: game_root '{}' is not a directory; falling back to default mount",
                 PathToUtf8(game_root));
     return nullptr;
   }
-  auto provider = std::make_shared<FilteredHostFileProvider>(game_root, skip_intro, colors,
-                                                             ultimate_anytime);
+  auto provider = std::make_shared<FilteredHostFileProvider>(
+      game_root, skip_intro, colors, ultimate_anytime, game_language, mods_dir);
   REXLOG_INFO(
       "CosmicVFS: mounted filtered VFS over '{}' (skip_intro={} [{} skipped], custom_colors={}, "
-      "ultimate_anytime={})",
+      "scripts={}, game_lang={})",
       PathToUtf8(game_root), skip_intro ? "on" : "off", provider->SkippedIntroCount(),
-      colors.enabled ? "on" : "off", ultimate_anytime ? "on" : "off");
+      colors.enabled ? "on" : "off", ultimate_anytime ? "on" : "off", game_language);
   return provider;
 }
 

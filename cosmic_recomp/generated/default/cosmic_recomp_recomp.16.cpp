@@ -1,4 +1,5 @@
 #include "cosmic_recomp_funcs.16.h"
+#include "../../src/cosmic_expansion.h"
 
 DEFINE_REX_FUNC(sub_820E0718) {
 	REX_FUNC_PROLOGUE();
@@ -3205,6 +3206,8 @@ loc_82140D34:
 	// fmuls f1,f0,f26
 	ctx.f1.f64 = f64(f32(ctx.f0.f64 * ctx.f26.f64));
 	// bl 0x8213d2e8
+	ctx.f1.f64 = cosmic::expansion::way_big::ScaleOutgoingDamage(
+	    REX_LOAD_U32(ctx.r1.u32 + 532), ctx.r29.u32, ctx.f1.f64);
 	ctx.lr = 0x82140D50;
 	sub_8213D2E8(ctx, base);
 	// lwz r10,96(r1)

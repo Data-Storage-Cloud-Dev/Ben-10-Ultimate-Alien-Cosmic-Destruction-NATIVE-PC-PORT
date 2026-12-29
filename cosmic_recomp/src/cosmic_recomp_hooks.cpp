@@ -2,7 +2,8 @@
 //
 // Title ID: 445007F7 | Media ID: 78E3E986
 // Strong overrides of weak DEFINE_REX_FUNC symbols for gameplay QoL (FOV, HUD toggle,
-// Ultimate Anytime L3/F bridge) and runtime crash guards.
+// Ultimate Anytime L3/F bridge, Master Control LT+RT wheel paging, Ultimate Way Big)
+// and runtime crash guards (VM guard, Effect guard, Final Battle Pause guard).
 
 #include <algorithm>
 #include <atomic>
@@ -10,6 +11,7 @@
 
 #include <rex/logging/log_category.h>
 
+#include "cosmic_expansion.h"
 #include "gameplay_tweaks.h"
 #include "generated/default/cosmic_recomp_funcs.h"
 #include "photo_mode.h"
@@ -30,11 +32,8 @@ inline u32 FloatToGuestBits(float v) {
   return bits;
 }
 
-}  // namespace
-
-// Camera projection builder: r3 + 80 holds vertical FOV in degrees.
-// Temporarily applies the user's FOV offset and restores guest memory immediately afterwards.
-extern "C" void sub_821A5898(PPCContext& __restrict ctx, u8* base) {
+template <typename Fn>
+inline void ApplyFovOffsetCall(PPCContext& __restrict ctx, u8* base, Fn orig_fn) {
   const int fov_offset = cosmic::gameplay::GetFovOffset() + cosmic::GetPhotoModeFovDelta();
   if (fov_offset != 0 && IsPlausibleGuestPtr(ctx.r3.u32)) {
     const u32 orig_bits = REX_LOAD_U32(ctx.r3.u32 + 80u);
@@ -43,12 +42,37 @@ extern "C" void sub_821A5898(PPCContext& __restrict ctx, u8* base) {
     if (fov_deg > 10.0f && fov_deg < 140.0f) {
       const float adjusted = std::clamp(fov_deg + static_cast<float>(fov_offset), 25.0f, 115.0f);
       REX_STORE_U32(ctx.r3.u32 + 80u, FloatToGuestBits(adjusted));
-      __imp__sub_821A5898(ctx, base);
+      orig_fn(ctx, base);
       REX_STORE_U32(ctx.r3.u32 + 80u, orig_bits);
       return;
     }
   }
-  __imp__sub_821A5898(ctx, base);
+  orig_fn(ctx, base);
+}
+
+}  // namespace
+
+// Camera projection builders: r3 + 80 holds vertical FOV in degrees.
+extern "C" void sub_821A5898(PPCContext& __restrict ctx, u8* base) {
+  ApplyFovOffsetCall(ctx, base, __imp__sub_821A5898);
+}
+
+extern "C" void sub_821A5988(PPCContext& __restrict ctx, u8* base) {
+  ApplyFovOffsetCall(ctx, base, __imp__sub_821A5988);
+}
+
+// Frame submission (VdSwap wrapper): tracks submitted frames for Ultimate Way Big L3 sampling.
+extern "C" void sub_8248B2F0(PPCContext& __restrict ctx, u8* base) {
+  __imp__sub_8248B2F0(ctx, base);
+  cosmic::expansion::way_big::OnFrameSubmitted();
+}
+
+// Final Battle Pause crash guard: skip missing pause anchor assignment when row layout is null.
+extern "C" void sub_82239768(PPCContext& __restrict ctx, u8* base) {
+  if (!ctx.r3.u32 && ctx.r4.u32 == 0xB87458CEu) {
+    return;
+  }
+  __imp__sub_82239768(ctx, base);
 }
 
 // UI layer dispatcher: layer 17 renders the active gameplay HUD (menus/pause use other layers).
@@ -59,28 +83,41 @@ extern "C" void sub_821B6DC0(PPCContext& __restrict ctx, u8* base) {
   __imp__sub_821B6DC0(ctx, base);
 }
 
-// XamInputGetState game wrapper: observes L3 / F rising edge for Ultimate Anytime on controller 0.
+// XamInputGetState game wrapper:
+//  1. Observes L3 / F rising edge for Ultimate Anytime & Ultimate Way Big.
+//  2. Polls LT + RT rising edge for Master Control alien wheel paging.
 extern "C" void sub_82473060(PPCContext& __restrict ctx, u8* base) {
   const u32 user_idx = ctx.r3.u32;
   const u32 state_ptr = ctx.r4.u32;
   __imp__sub_82473060(ctx, base);
   if (user_idx == 0u && ctx.r3.u32 == 0u && IsPlausibleGuestPtr(state_ptr)) {
     const u16 buttons = REX_LOAD_U16(state_ptr + 4u);
+    const u8 lt = REX_LOAD_U8(state_ptr + 6u);
+    const u8 rt = REX_LOAD_U8(state_ptr + 7u);
+
     const bool l3_down = (buttons & 0x0040u) != 0u;  // LEFT_THUMB (L3 / F)
     const bool was_down = cosmic::gameplay::g_l3_prev_down.load(std::memory_order_relaxed);
     cosmic::gameplay::ObserveL3Button(l3_down);
-    if (l3_down && !was_down && cosmic::gameplay::IsUltimateAnytimeEnabled()) {
-      static std::atomic<uint32_t> l3_logs{0};
-      if (l3_logs.fetch_add(1, std::memory_order_relaxed) < 5) {
-        REXLOG_INFO("UltimateAnytime: L3/F trigger observed (buttons=0x{:04X})", buttons);
+    if (l3_down && !was_down) {
+      cosmic::expansion::way_big::NotifyL3Pressed();
+      if (cosmic::gameplay::IsUltimateAnytimeEnabled()) {
+        static std::atomic<uint32_t> l3_logs{0};
+        if (l3_logs.fetch_add(1, std::memory_order_relaxed) < 5) {
+          REXLOG_INFO("UltimateAnytime: L3/F trigger observed (buttons=0x{:04X})", buttons);
+        }
       }
     }
+
+    const int page = cosmic::expansion::GetWheelPager().Poll(
+        cosmic::gameplay::IsMasterControlEnabled(), lt, rt,
+        cosmic::gameplay::GetTotalWheelPages());
+    cosmic::gameplay::SetWheelPage(page);
   }
 }
 
 // Script VM object/global lookup:
-// 1. Guards against non-pointer values (e.g. plain integers) in r3.
-// 2. Updates our 3 Ultimate Anytime bridge globals live when queried by globals.ds.
+// 1. Guards against non-pointer values (e.g. plain integers from Ampfibian script) in r3.
+// 2. Updates our native gameplay bridge globals live when queried by globals.ds.
 extern "C" void sub_82239138(PPCContext& __restrict ctx, u8* base) {
   if (!IsPlausibleGuestPtr(ctx.r3.u32)) {
     static std::atomic<uint32_t> guard_hits{0};
@@ -100,7 +137,7 @@ extern "C" void sub_82239138(PPCContext& __restrict ctx, u8* base) {
     if (key == cosmic::kBridgeUltEnabledId) {
       static std::atomic<bool> logged_bridge{false};
       if (!logged_bridge.exchange(true, std::memory_order_relaxed)) {
-        REXLOG_INFO("UltimateAnytime: VM bridge active (slot=0x{:08X}, tag=0x{:08X})", slot,
+        REXLOG_INFO("CosmicBridge: VM bridge active (slot=0x{:08X}, tag=0x{:08X})", slot,
                     REX_LOAD_U32(slot));
       }
       REX_STORE_U32(slot + 4u,
@@ -123,6 +160,12 @@ extern "C" void sub_82239138(PPCContext& __restrict ctx, u8* base) {
       REX_STORE_U32(slot + 4u, FloatToGuestBits(cosmic::gameplay::IsGodMode() ? 1.0f : 0.0f));
     } else if (key == cosmic::kBridgeHardcoreId) {
       REX_STORE_U32(slot + 4u, FloatToGuestBits(cosmic::gameplay::IsHardcoreMode() ? 1.0f : 0.0f));
+    } else if (key == cosmic::kBridgeMasterControlId) {
+      REX_STORE_U32(slot + 4u,
+                    FloatToGuestBits(cosmic::gameplay::IsMasterControlEnabled() ? 1.0f : 0.0f));
+    } else if (key == cosmic::kBridgeWheelPageId) {
+      REX_STORE_U32(slot + 4u,
+                    FloatToGuestBits(static_cast<float>(cosmic::gameplay::GetWheelPage())));
     }
   }
 }

@@ -1,4 +1,5 @@
 #include "cosmic_recomp_funcs.95.h"
+#include "../../src/gameplay_tweaks.h"
 
 DEFINE_REX_FUNC(sub_820E2F88) {
 	REX_FUNC_PROLOGUE();
@@ -2694,6 +2695,7 @@ loc_821646B0:
 	// lfs f13,80(r30)
 	temp.u32 = REX_LOAD_U32(ctx.r30.u32 + 80);
 	ctx.f13.f64 = f64(temp.f32);
+	ctx.f13.f64 = cosmic::gameplay::ApplyFovDegrees(ctx.f13.f64);
 	// lis r11,-32256
 	ctx.r11.s64 = -2113929216;
 	// fmuls f12,f0,f13
@@ -2717,6 +2719,7 @@ loc_821646B0:
 	ctx.fpscr.DisableFlushMode();
 	temp.u32 = REX_LOAD_U32(ctx.r30.u32 + 80);
 	ctx.f10.f64 = f64(temp.f32);
+	ctx.f10.f64 = cosmic::gameplay::ApplyFovDegrees(ctx.f10.f64);
 	// frsp f9,f1
 	ctx.f9.f64 = f64(f32(ctx.f1.f64));
 	// fmuls f8,f10,f30

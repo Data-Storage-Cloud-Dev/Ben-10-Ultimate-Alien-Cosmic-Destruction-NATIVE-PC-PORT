@@ -1,4 +1,5 @@
 #include "cosmic_recomp_funcs.53.h"
+#include <cstring>
 
 DEFINE_REX_FUNC(sub_820E1758) {
 	REX_FUNC_PROLOGUE();
@@ -2640,6 +2641,7 @@ DEFINE_REX_FUNC(sub_8215D0B8) {
 }
 
 DEFINE_REX_FUNC(sub_8215D3D0) {
+	// Cosmic callback capacity 64: 8215D3D0
 	REX_FUNC_PROLOGUE();
 	PPCRegister temp{};
 	u32 ea{};
@@ -2699,7 +2701,7 @@ loc_8215D418:
 	// ble cr6,0x8215d508
 	if (!ctx.cr6.gt) goto loc_8215D508;
 	// addi r10,r31,81
-	ctx.r10.s64 = ctx.r31.s64 + 81;
+	ctx.r10.s64 = ctx.r31.s64 + 2577;
 loc_8215D434:
 	// lwz r11,-5(r10)
 	ctx.r11.u64 = REX_LOAD_U32(ctx.r10.u32 + -5);
@@ -2762,7 +2764,7 @@ loc_8215D470:
 	// clrlwi r9,r11,24
 	ctx.r9.u64 = ctx.r11.u32 & 0xFF;
 	// addi r11,r31,316
-	ctx.r11.s64 = ctx.r31.s64 + 316;
+	ctx.r11.s64 = ctx.r31.s64 + 4108;
 	// extsb r9,r9
 	ctx.r9.s64 = ctx.r9.s8;
 loc_8215D4AC:
@@ -2793,13 +2795,13 @@ loc_8215D4D4:
 	// add r11,r11,r31
 	ctx.r11.u64 = ctx.r11.u64 + ctx.r31.u64;
 	// stw r6,316(r11)
-	REX_STORE_U32(ctx.r11.u32 + 316, ctx.r6.u32);
+	REX_STORE_U32(ctx.r11.u32 + 4108, ctx.r6.u32);
 	// lbz r10,62(r31)
 	ctx.r10.u64 = REX_LOAD_U8(ctx.r31.u32 + 62);
 	// extsb r11,r10
 	ctx.r11.s64 = ctx.r10.s8;
 	// addi r9,r11,40
-	ctx.r9.s64 = ctx.r11.s64 + 40;
+	ctx.r9.s64 = ctx.r11.s64 + 514;
 	// rlwinm r8,r9,3,0,28
 	ctx.r8.u64 = __builtin_rotateleft64(ctx.r9.u32 | (ctx.r9.u64 << 32), 3) & 0xFFFFFFF8;
 	// stwx r30,r8,r31

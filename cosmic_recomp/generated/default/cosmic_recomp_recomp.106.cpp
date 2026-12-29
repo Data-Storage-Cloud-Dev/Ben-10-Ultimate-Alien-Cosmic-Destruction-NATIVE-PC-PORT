@@ -1,4 +1,5 @@
 #include "cosmic_recomp_funcs.106.h"
+#include "../../src/cosmic_expansion.h"
 
 DEFINE_REX_FUNC(sub_820E3578) {
 	REX_FUNC_PROLOGUE();
@@ -1570,6 +1571,7 @@ loc_8212DB48:
 	// bne cr6,0x8212dc40
 	if (!ctx.cr6.eq) goto loc_8212DC40;
 loc_8212DB5C:
+	cosmic::expansion::GrantGlideAbilities(ctx.r31.u32, base);
 	// lwz r3,4(r31)
 	ctx.r3.u64 = REX_LOAD_U32(ctx.r31.u32 + 4);
 	// lwz r11,2284(r3)

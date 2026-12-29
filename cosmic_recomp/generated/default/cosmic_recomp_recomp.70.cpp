@@ -1,4 +1,5 @@
 #include "cosmic_recomp_funcs.70.h"
+#include "../../src/cosmic_expansion.h"
 
 DEFINE_REX_FUNC(sub_820E2708) {
 	REX_FUNC_PROLOGUE();
@@ -7282,6 +7283,7 @@ loc_821F38A8:
 	// fmr f1,f28
 	ctx.f1.f64 = ctx.f28.f64;
 	// bl 0x82439168
+	cosmic::expansion::way_big::ApplyBeamTint(ctx);
 	ctx.lr = 0x821F38BC;
 	sub_82439168(ctx, base);
 	// fmr f2,f25

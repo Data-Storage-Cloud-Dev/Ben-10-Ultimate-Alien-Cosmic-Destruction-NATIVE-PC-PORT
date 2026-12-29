@@ -475,6 +475,12 @@ void NormalizeConfig(AppConfig& cfg) {
   cfg.overlay_position = (op == "top_right") ? "top_right" : "top_left";
   std::string lg = ToLowerAscii(cfg.language);
   cfg.language = (lg == "en" || lg == "es") ? lg : "pt";
+  std::string glg = ToLowerAscii(cfg.game_language);
+  cfg.game_language =
+      (glg == "pt" || glg == "es" || glg == "fr" || glg == "de" || glg == "it") ? glg : "original";
+  std::string um = ToLowerAscii(cfg.ultimatrix_model);
+  cfg.ultimatrix_model = (um == "realistic") ? "realistic" : "green";
+  cfg.damage_multiplier = std::clamp(cfg.damage_multiplier, 1, 100);
 
   cfg.fov_offset = std::clamp(cfg.fov_offset, -20, 30);
   cfg.colors.jacket_r = std::clamp(cfg.colors.jacket_r, 0, 255);
@@ -599,6 +605,11 @@ bool LoadAppConfig(const std::filesystem::path& config_path, AppConfig& out_cfg,
   read_int("xp_multiplier", cfg.xp_multiplier);
   read_bool("alien_randomizer", cfg.alien_randomizer);
   read_bool("master_control", cfg.master_control);
+  read_bool("ultimate_way_big", cfg.ultimate_way_big);
+  read_str("ultimatrix_model", cfg.ultimatrix_model);
+  read_bool("potis_altiare", cfg.potis_altiare);
+  read_bool("adaptive_spin", cfg.adaptive_spin);
+  read_str("game_language", cfg.game_language);
   read_int("photo_filter", cfg.photo_filter);
   read_bool("speedrun_timer", cfg.speedrun_timer);
   read_bool("achievements_toast", cfg.achievements_toast);
@@ -716,6 +727,11 @@ bool SaveAppConfig(const std::filesystem::path& config_path, const AppConfig& in
   write_int("xp_multiplier", cfg.xp_multiplier);
   write_bool("alien_randomizer", cfg.alien_randomizer);
   write_bool("master_control", cfg.master_control);
+  write_bool("ultimate_way_big", cfg.ultimate_way_big);
+  write_str("ultimatrix_model", cfg.ultimatrix_model);
+  write_bool("potis_altiare", cfg.potis_altiare);
+  write_bool("adaptive_spin", cfg.adaptive_spin);
+  write_str("game_language", cfg.game_language);
   write_int("photo_filter", cfg.photo_filter);
   write_bool("speedrun_timer", cfg.speedrun_timer);
   write_bool("achievements_toast", cfg.achievements_toast);
