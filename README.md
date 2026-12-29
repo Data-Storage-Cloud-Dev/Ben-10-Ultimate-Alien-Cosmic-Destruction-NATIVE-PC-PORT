@@ -17,6 +17,7 @@ Port nativo multiplataforma (**Windows x64**, **Linux x64 / Steam Deck** e **And
 
 ## Funcionalidades (Mods) Disponíveis
 
+- **Importador Local Cross-Game de Aliens (*Vilgax Attacks → Cosmic Destruction*, novo na `v0.10.0`):** importe **Chromastone, Jetray, Goop, Cannonbolt e Brainstorm** diretamente da sua própria pasta `extracted/` do *Vilgax Attacks* para qualquer slot do *Cosmic Destruction* com 1 clique no Launcher (conversor nativo `vaps` v1.3, 100% local em `mods/`).
 - **Supremo a Qualquer Momento (`L3` / `F`):** evolua Spider Monkey, Humungousaur, Echo Echo, Swampfire e Big Chill para a forma Suprema a qualquer hora, com toggles de **Tempo Infinito** e **Recarga Instantânea**.
 - **Customizador de Cores em Tempo Real & Por Alien (0 MB extras em disco):** 8 presets prontos (*Original, Albedo, Ben 23, Bad Ben, Nega Ben, Ben 10.000, Eon, Dourado*), recolorização individual por alien (incluindo os 5 Supremos), HUD/Flash e **Presets Compartilháveis (`.json`)** em `mods/color_presets/`.
 - **Mods de Gameplay (patch em memória via `globals.ds`):** **Energia Infinita**, **Modo Treino / Vida Infinita**, **Modo Hardcore (50% HP)** e CrashGuards (Ampfibian / Ultimate Swampfire).
@@ -27,7 +28,7 @@ Port nativo multiplataforma (**Windows x64**, **Linux x64 / Steam Deck** e **And
 
 ---
 
-## Principais Funcionalidades (`v0.9.0`)
+## Principais Funcionalidades (`v0.10.0`)
 
 ### Multiplataforma & Gráficos
 - **Windows x64 (Direct3D 12 & Vulkan):** executável nativo compilado com Clang/LLVM (`cosmic_recomp.exe`), GPU dedicada automática (`NvOptimusEnablement`, `AmdPowerXpressRequestHighPerformance` + seleção DXGI por maior VRAM), escalonamento interno (`1x`–`4x`) e `fast_gpu_mode`.
@@ -43,6 +44,7 @@ Port nativo multiplataforma (**Windows x64**, **Linux x64 / Steam Deck** e **And
 - **Diagnóstico & Logs Rotativos:** `logs/latest.log` (histórico de 5 sessões) + botão **Copiar Resumo de Diagnóstico** pronto para abrir Issues.
 
 ### Mods, Customização & Ferramentas para Criadores
+- **Importador Local Cross-Game (`Vilgax Attacks → Cosmic Destruction`):** converte modelos 3D e texturas DXT de **Chromastone, Jetray, Goop, Cannonbolt e Brainstorm** localmente na aba *Mods* do Launcher.
 - **Supremo a Qualquer Momento (`L3` / `F`):** evolua Spider Monkey, Humungousaur, Echo Echo, Swampfire e Big Chill para a forma Suprema a qualquer hora, com opções de **Tempo Infinito** e **Recarga Instantânea**.
 - **Customizador de Cores em Tempo Real & Por Alien:** 8 presets prontos (*Original, Albedo, Ben 23, Bad Ben, Nega Ben, Ben 10.000, Eon, Dourado*), recolorização individual por alien (incluindo os 5 Supremos), HUD/Flash e **Presets Compartilháveis (`.json`)** em `mods/color_presets/`.
 - **Mods de Gameplay & Câmera:** **Energia Infinita**, **Modo Treino / Vida Infinita**, **Modo Hardcore (50% HP)**, ajuste de **FOV (`-20°..+30°`)**, **Ocultar HUD (`F8`)** e CrashGuards (Ampfibian / Ultimate Swampfire).
@@ -57,19 +59,27 @@ Port nativo multiplataforma (**Windows x64**, **Linux x64 / Steam Deck** e **And
 ## Instalação Rápida
 
 ### Windows x64
-1. Baixe `cosmic_recomp-v0.9.0-windows-x64.zip` na aba **[Releases](https://github.com/Data-Storage-Cloud-Dev/Ben-10-Ultimate-Alien-Cosmic-Destruction-NATIVE-PC-PORT/releases/latest)** e extraia em uma pasta.
+1. Baixe `cosmic_recomp-v0.10.0-windows-x64.zip` na aba **[Releases](https://github.com/Data-Storage-Cloud-Dev/Ben-10-Ultimate-Alien-Cosmic-Destruction-NATIVE-PC-PORT/releases/latest)** e extraia em uma pasta.
 2. Copie os arquivos extraídos da sua própria ISO de Xbox 360 para `extracted/` (deve conter `extracted/default.xex`).
 3. Abra **`CosmicLauncher.exe`**, confirme `[OK] default.xex encontrado` e clique em **JOGAR**.
 
 ### Linux x64 / Steam Deck
-1. Baixe `cosmic_recomp-v0.9.0-linux-x64.tar.gz` nas **[Releases](https://github.com/Data-Storage-Cloud-Dev/Ben-10-Ultimate-Alien-Cosmic-Destruction-NATIVE-PC-PORT/releases/latest)** e extraia.
+1. Baixe `cosmic_recomp-v0.10.0-linux-x64.tar.gz` nas **[Releases](https://github.com/Data-Storage-Cloud-Dev/Ben-10-Ultimate-Alien-Cosmic-Destruction-NATIVE-PC-PORT/releases/latest)** e extraia.
 2. Coloque os arquivos extraídos em `./extracted/` (contendo `default.xex`).
 3. Execute `./CosmicLauncher` (interface gráfica) ou `./launch.sh` (direto no jogo).
 
 ### Android ARM64 (Experimental)
-1. Instale `cosmic_recomp-v0.9.0-android-arm64.apk` das **[Releases](https://github.com/Data-Storage-Cloud-Dev/Ben-10-Ultimate-Alien-Cosmic-Destruction-NATIVE-PC-PORT/releases/latest)**.
-2. Ao abrir pela primeira vez, use o botão **Select Folder (SAF)** para importar sua pasta `extracted/` (ou copie manualmente para `/sdcard/Android/data/<package>/files/extracted/`).
+1. Instale `cosmic_recomp-v0.10.0-android-arm64.apk` das **[Releases](https://github.com/Data-Storage-Cloud-Dev/Ben-10-Ultimate-Alien-Cosmic-Destruction-NATIVE-PC-PORT/releases/latest)**.
+2. Ao abrir pela primeira vez, use o botão **Select Folder (SAF)** para importar sua pasta `extracted/` (ou copie manualmente para `/sdcard/Android/data/dev.ben10recomp.cosmicdestruction/files/extracted/`).
 3. Use um controle Bluetooth/USB-C ou os controles touch virtuais (`[PAD]` no canto superior direito).
+
+---
+
+## Outros Ports da Coleção Ben 10 (Xbox 360 → PC / Linux / Android)
+
+- **[Ben 10: Alien Force – Vilgax Attacks](https://github.com/Data-Storage-Cloud-Dev/Ben-10-AF-VA)**
+- **[Ben 10: Omniverse](https://github.com/Data-Storage-Cloud-Dev/Ben-10-Omniverse-NATIVE-PC-PORT)**
+- **[Guia de Arquivos (`XBOX360-PORT-FILES`)](https://github.com/Data-Storage-Cloud-Dev/XBOX360-PORT-FILES)**
 
 ---
 
