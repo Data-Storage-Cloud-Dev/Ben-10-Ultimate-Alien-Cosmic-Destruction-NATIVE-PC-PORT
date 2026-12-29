@@ -10,6 +10,7 @@
 #include <rex/input_keys.h>
 
 #include "gameplay_tweaks.h"
+#include "ingame_mods_ui.h"
 #include "photo_mode.h"
 
 #ifdef _WIN32
@@ -113,6 +114,7 @@ class GameplayHotkeyListener final : public rex::ui::DialogBase {
       cosmic::gameplay::ToggleHudVisible();
     }
     cosmic::DrawPhotoModeOverlay(io);
+    ben10_ingame::DrawInGameModsOverlay(io, "Ben 10 Ultimate Alien: Cosmic Destruction");
     return true;
   }
 };

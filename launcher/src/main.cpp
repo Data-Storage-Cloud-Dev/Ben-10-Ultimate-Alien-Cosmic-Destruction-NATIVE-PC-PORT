@@ -1736,6 +1736,33 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           }
         }
 
+        ImGui::SameLine();
+        if (ImGui::Button("Exportar Audio (.fsb)")) {
+          state.SyncConfigFromBuffers();
+          const auto game_root = cosmic::ResolvePathRelativeTo(state.exe_dir, state.config.game_root);
+          const auto out_txt = state.exe_dir / "mods_workspace" / "audio_fsb_catalog.txt";
+          size_t count = 0;
+          std::string err;
+          if (mod_devkit::ExportAudioCatalog(game_root, out_txt, count, err)) {
+            state.SetToast("Catalogo de " + std::to_string(count) + " bancos de audio (.fsb) salvo!", false, now_sec);
+            OpenPathInExplorer(out_txt.parent_path());
+          } else {
+            state.SetToast("Erro audio: " + err, true, now_sec);
+          }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Reempacotar Texturas")) {
+          const auto ws = state.exe_dir / "mods_workspace" / "exported_textures";
+          size_t count = 0;
+          std::string err;
+          if (mod_devkit::PackageTextureWorkspaceToMod(ws, state.mods_dir, count, err)) {
+            state.RefreshMods();
+            state.SetToast("Mod custom_textures_pack criado (" + std::to_string(count) + " arquivos)!", false, now_sec);
+          } else {
+            state.SetToast(err, true, now_sec);
+          }
+        }
+
         ImGui::Spacing();
         ImGui::BeginChild("##VaAlienImporterCard", ImVec2(0, 0),
                           ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
@@ -1748,6 +1775,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           static int selected_va_alien = 0;
           static int selected_cd_slot = 0;
           static bool import_va_skel = false;
+          static bool import_va_anims = false;
 
           if (!va_path_init) {
             va_path_init = true;
@@ -1811,6 +1839,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           }
           ImGui::SameLine();
           ImGui::Checkbox("Esqueleto VA", &import_va_skel);
+          ImGui::SameLine();
+          ImGui::Checkbox("Animacoes VA", &import_va_anims);
 
           if (ImGui::Button("Importar Alien Selecionado")) {
             state.SyncConfigFromBuffers();
@@ -1818,7 +1848,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             const auto va_root = std::filesystem::path(va_extracted_buf.data());
             const auto r = cosmic::ImportVaAlienToCdMod(
                 va_root, cd_root, state.mods_dir,
-                va_catalog[selected_va_alien], cd_slots[selected_cd_slot], import_va_skel);
+                va_catalog[selected_va_alien], cd_slots[selected_cd_slot], import_va_skel,
+                import_va_anims);
             if (r.ok) {
               state.RefreshMods();
               state.SetToast(r.message, false, now_sec);
@@ -1844,7 +1875,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
                 }
               }
               const auto r = cosmic::ImportVaAlienToCdMod(va_root, cd_root, state.mods_dir,
-                                                          al, *tgt, import_va_skel);
+                                                          al, *tgt, import_va_skel, import_va_anims);
               if (r.ok) ++ok_cnt;
               else last_err = r.message;
             }
@@ -2241,6 +2272,33 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         }
         ImGui::Checkbox("Ativar Discord Rich Presence (exibe jogo e modo ativo no Discord)",
                         &state.config.discord_rpc);
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+        ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f),
+                           "Avancado: Combate, Filtros, Speedrun & Menu In-Game (F7)");
+        ImGui::Checkbox("Master Control (troca rapida sem voltar a ser Ben)", &state.config.master_control);
+        ImGui::SameLine();
+        ImGui::Checkbox("Alien Randomizer", &state.config.alien_randomizer);
+        ImGui::SetNextItemWidth(220.0f);
+        ImGui::SliderFloat("Velocidade do Jogo", &state.config.game_speed, 0.5f, 2.0f, "%.2fx");
+        ImGui::SameLine();
+        if (ImGui::Button("Modo Albedo 1-Clique")) {
+          state.config.colors.enabled = true;
+          state.config.colors.jacket_r = 200; state.config.colors.jacket_g = 32; state.config.colors.jacket_b = 32;
+          state.config.colors.omnitrix_r = 255; state.config.colors.omnitrix_g = 24; state.config.colors.omnitrix_b = 24;
+          state.config.colors.recolor_hud_fx = true;
+          state.config.ultimate_anytime = true;
+          state.SetToast("Modo Albedo Completo ativado!", false, now_sec);
+        }
+        static constexpr const char* kPhotoFilters[] = {
+            "Original", "Noir (Cinematografico)", "Retro Sepia", "Alto Contraste", "Omnitrix Night"};
+        ImGui::SetNextItemWidth(220.0f);
+        ImGui::Combo("Filtro Visual (F7)", &state.config.photo_filter, kPhotoFilters, 5);
+        ImGui::Checkbox("Exibir Cronometro Speedrun RTA (F6)", &state.config.speedrun_timer);
+        ImGui::SameLine();
+        ImGui::Checkbox("Pop-ups de Conquistas (Omnitrix Toast)", &state.config.achievements_toast);
+        ImGui::TextDisabled("Dica: aperte F7 dentro do jogo para abrir o Menu Rapido de Mods!");
         ImGui::Spacing();
         ImGui::TextDisabled(
             "Protecoes de estabilidade ativas automaticamente: guarda contra ponteiro invalido na "

@@ -89,6 +89,14 @@ struct AppConfig {
   bool infinite_energy = false;         // keeps Omnitrix / special energy bar full
   bool god_mode = false;                // Training mode: keeps player health at maximum
   bool hardcore_mode = false;           // Challenge mode: caps max effective player health at 50%
+  float game_speed = 1.0f;              // 0.5..2.0x
+  int damage_multiplier = 1;            // 1, 2, 5, 100 (OHKO)
+  int xp_multiplier = 1;                // 1, 2, 5
+  bool alien_randomizer = false;        // randomizes alien on transform
+  bool master_control = false;          // instant alien switching
+  int photo_filter = 0;                 // 0=Original, 1=Noir, 2=Sepia, 3=HighContrast, 4=OmnitrixNight
+  bool speedrun_timer = false;          // RTA speedrun timer in F10 overlay (F6 reset)
+  bool achievements_toast = true;       // Xbox 360 / Omnitrix achievement pop-up toasts
 
   // Non-destructive Runtime Color Customizer (Ben jacket & Omnitrix/Ultimatrix)
   CustomColorsConfig colors;

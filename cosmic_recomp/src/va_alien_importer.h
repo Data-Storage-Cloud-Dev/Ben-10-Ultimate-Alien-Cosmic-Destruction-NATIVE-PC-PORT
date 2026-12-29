@@ -312,7 +312,8 @@ inline VaImportResult ImportVaAlienToCdMod(const std::filesystem::path& va_extra
                                            const std::filesystem::path& cd_mods_root,
                                            const VaAlienDef& alien,
                                            const CdSlotDef& slot,
-                                           bool import_skeleton = false) {
+                                           bool import_skeleton = false,
+                                           bool import_animations = false) {
   VaImportResult res;
   const auto va_d_path = va_extracted / "l_bell" / "l_bell_d.xbx";
   const auto va_t_path = va_extracted / "l_bell" / "l_bell_t.xbx";
@@ -406,6 +407,27 @@ inline VaImportResult ImportVaAlienToCdMod(const std::filesystem::path& va_extra
     }
   }
 
+  // Optional VA animation bank extraction (Bank 9: 0x10025002 curves are byte-identical VA <-> CD!)
+  std::vector<uint8_t> va_anim_bank9;
+  std::vector<uint8_t> va_anim_bank13;
+  if (import_animations && alien.anim_file && alien.anim_file[0] != '\0') {
+    const auto va_anim_path = va_extracted / alien.anim_file;
+    std::vector<uint8_t> va_a;
+    va_detail::VapsArchive va_a_arc;
+    if (std::filesystem::exists(va_anim_path) && va_detail::ReadFileBytes(va_anim_path, va_a) &&
+        va_detail::ParseVaps(va_a, 0, va_a_arc)) {
+      for (const auto& bk : va_a_arc.entries) {
+        if (bk.id == 9 && bk.abs_offset + bk.raw_size <= va_a.size()) {
+          va_anim_bank9.assign(va_a.data() + bk.abs_offset,
+                               va_a.data() + bk.abs_offset + bk.raw_size);
+        } else if (bk.id == 13 && bk.abs_offset + bk.raw_size <= va_a.size()) {
+          va_anim_bank13.assign(va_a.data() + bk.abs_offset,
+                                va_a.data() + bk.abs_offset + bk.raw_size);
+        }
+      }
+    }
+  }
+
   // Rebuild CD g_<slot>.xbx
   std::vector<va_detail::VapsBuildItem> new_banks;
   new_banks.reserve(cd_outer.entries.size());
@@ -454,6 +476,10 @@ inline VaImportResult ImportVaAlienToCdMod(const std::filesystem::path& va_extra
         }
         bank_bytes = va_detail::BuildVaps(b4.flags, items, 0x80, b4.u5, b4.u6, b4.u13);
       }
+    } else if (bank.id == 9 && !va_anim_bank9.empty()) {
+      bank_bytes = va_anim_bank9;
+    } else if (bank.id == 13 && !va_anim_bank13.empty()) {
+      bank_bytes = va_anim_bank13;
     } else if (bank.id == 12 && !va_skel_blob.empty()) {
       va_detail::VapsArchive b12;
       if (va_detail::ParseVaps(cd_g, bank.abs_offset, b12)) {

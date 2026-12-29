@@ -395,4 +395,74 @@ inline bool ExportXbxCrossGameReport(const std::filesystem::path& game_root,
   return out_entries > 0;
 }
 
+// Phase 17.2: Exports FMOD (.fsb / .fev) audio catalog for community audio/music replacement mods
+inline bool ExportAudioCatalog(const std::filesystem::path& game_root,
+                               const std::filesystem::path& out_txt,
+                               size_t& out_count, std::string& error_out) {
+  out_count = 0;
+  std::error_code ec;
+  if (!std::filesystem::exists(game_root, ec)) {
+    error_out = "Pasta extracted/ nao encontrada.";
+    return false;
+  }
+  if (out_txt.has_parent_path()) std::filesystem::create_directories(out_txt.parent_path(), ec);
+  std::ofstream out(out_txt, std::ios::trunc);
+  if (!out.is_open()) {
+    error_out = "Falha ao gravar catalogo de audio.";
+    return false;
+  }
+  out << "# Ben 10 Audio Banks Catalog (FMOD .fsb / .fev)\n";
+  out << "# Place modified .fsb files under mods/<mod_name>/<RelativePath> to replace audio!\n\n";
+  for (const auto& entry : std::filesystem::recursive_directory_iterator(game_root, ec)) {
+    if (ec || !entry.is_regular_file(ec)) continue;
+    std::string ext = entry.path().extension().string();
+    for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (ext != ".fsb" && ext != ".fev") continue;
+    const auto rel = std::filesystem::relative(entry.path(), game_root, ec);
+    out << rel.generic_string() << "  |  " << (entry.file_size(ec) / 1024) << " KB\n";
+    ++out_count;
+  }
+  if (out_count == 0) {
+    error_out = "Nenhum banco .fsb/.fev encontrado em extracted/.";
+    return false;
+  }
+  return true;
+}
+
+// Phase 15.3: Packages edited .xbx / .png texture workspace files into a ready-to-enable mod
+inline bool PackageTextureWorkspaceToMod(const std::filesystem::path& workspace_dir,
+                                         const std::filesystem::path& mods_dir,
+                                         size_t& out_count, std::string& error_out) {
+  out_count = 0;
+  std::error_code ec;
+  if (!std::filesystem::exists(workspace_dir, ec)) {
+    error_out = "Pasta mods_workspace/exported_textures/ nao encontrada. Exporte as texturas primeiro.";
+    return false;
+  }
+  const auto mod_dir = mods_dir / "custom_textures_pack";
+  std::filesystem::create_directories(mod_dir / "reference_pngs", ec);
+  for (const auto& entry : std::filesystem::directory_iterator(workspace_dir, ec)) {
+    if (!entry.is_regular_file(ec)) continue;
+    const auto ext = entry.path().extension().string();
+    if (ext == ".png" || ext == ".xbx") {
+      std::filesystem::copy_file(entry.path(),
+                                 mod_dir / (ext == ".xbx" ? "global" : "reference_pngs") / entry.path().filename(),
+                                 std::filesystem::copy_options::overwrite_existing, ec);
+      ++out_count;
+    }
+  }
+  if (out_count == 0) {
+    error_out = "Nenhuma textura .png ou .xbx encontrada em mods_workspace/exported_textures/.";
+    return false;
+  }
+  std::ofstream mfs(mod_dir / "mod.json", std::ios::trunc);
+  mfs << "{\n"
+      << "  \"name\": \"[DevKit] Custom Textures Pack\",\n"
+      << "  \"author\": \"Local Texture Workspace\",\n"
+      << "  \"version\": \"1.0.0\",\n"
+      << "  \"description\": \"Pacote gerado com " << out_count << " textura(s) a partir de mods_workspace/.\"\n"
+      << "}\n";
+  return true;
+}
+
 }  // namespace mod_devkit

@@ -18,6 +18,7 @@
 #include "gameplay_tweaks.h"
 #include "generated/default/cosmic_recomp_init.h"
 #include "metrics_overlay.h"
+#include "ingame_mods_ui.h"
 #include "photo_mode.h"
 #include "vfs_mods.h"
 
@@ -244,6 +245,8 @@ class CosmicRecompApp : public rex::app::TitleApp {
   rex::Result<void> OnInit() override {
     cosmic::ConfigurePhotoMode(resolved_saves_dir_ / "screenshots");
     cosmic::ConfigureMetricsOverlay(selected_gpu_name_, config_.overlay_position);
+    ben10_ingame::ConfigureInitial(config_.photo_filter, config_.speedrun_timer,
+                                   config_.achievements_toast);
     if (config_.discord_rpc) {
       std::string rpc_state = "Jogando no PC (ReXGlue Native)";
       if (config_.ultimate_anytime && config_.colors.enabled) {
