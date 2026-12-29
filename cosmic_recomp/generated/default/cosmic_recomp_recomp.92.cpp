@@ -1,4 +1,5 @@
 #include "cosmic_recomp_funcs.92.h"
+#include "../../src/cosmic_expansion.h"
 
 DEFINE_REX_FUNC(sub_820E2E80) {
 	REX_FUNC_PROLOGUE();
@@ -5349,6 +5350,7 @@ loc_821DDE34:
 
 DEFINE_REX_FUNC(sub_821E2680) {
 	REX_FUNC_PROLOGUE();
+	if (cosmic::expansion::ucb_owner::ShouldReject(base, ctx.r3.u32, ctx.r4.u32, uint32_t(ctx.lr), ctx.r29.u32)) return;
 	u32 ea{};
 	// mflr r12
 	ctx.r12.u64 = ctx.lr;
@@ -5420,6 +5422,7 @@ loc_821E26C4:
 	// blt cr6,0x821e26c4
 	if (ctx.cr6.lt) goto loc_821E26C4;
 loc_821E26FC:
+	if (cosmic::expansion::ucb_owner::IsLocalOnly(base, ctx.r31.u32, ctx.r29.u32)) goto loc_821E275C;
 	// lwz r11,12(r31)
 	ctx.r11.u64 = REX_LOAD_U32(ctx.r31.u32 + 12);
 	// lwz r10,84(r11)
@@ -20303,6 +20306,7 @@ DEFINE_REX_FUNC(sub_824868B8) {
 	// mtctr r11
 	ctx.ctr.u64 = ctx.r11.u64;
 loc_824868D8:
+	cosmic::expansion::CpuRelax();
 	// db16cyc 
 	// db16cyc 
 	// db16cyc 
@@ -20330,6 +20334,7 @@ loc_824868D8:
 	ctx.r9.u64 = REX_LOAD_U32(ctx.r31.u32 + 8);
 	// lwz r8,0(r11)
 	ctx.r8.u64 = REX_LOAD_U32(ctx.r11.u32 + 0);
+	cosmic::expansion::AdaptiveSpinPoll(ctx.r31.u32, ctx.r8.u32);
 	// lwz r30,88(r10)
 	ctx.r30.u64 = REX_LOAD_U32(ctx.r10.u32 + 88);
 	// cmplw cr6,r9,r8

@@ -93,7 +93,12 @@ struct AppConfig {
   int damage_multiplier = 1;            // 1, 2, 5, 100 (OHKO)
   int xp_multiplier = 1;                // 1, 2, 5
   bool alien_randomizer = false;        // randomizes alien on transform
-  bool master_control = false;          // instant alien switching
+  bool master_control = false;          // LT + RT wheel paging across all unlocked & expansion aliens
+  bool ultimate_way_big = true;         // L3 in Final Battle toggles Ultimate Way Big (1.5x dmg + cyan beam)
+  std::string ultimatrix_model = "green";  // "green", "realistic" (requires bundled-assets Ben model)
+  bool potis_altiare = false;           // Adds Potis Altiare piece to Ben's wrist Ultimatrix
+  bool adaptive_spin = true;            // CPU relax hint on idle guest GPU polling
+  std::string game_language = "original";  // "original", "pt", "es", "fr", "de", "it"
   int photo_filter = 0;                 // 0=Original, 1=Noir, 2=Sepia, 3=HighContrast, 4=OmnitrixNight
   bool speedrun_timer = false;          // RTA speedrun timer in F10 overlay (F6 reset)
   bool achievements_toast = true;       // Xbox 360 / Omnitrix achievement pop-up toasts

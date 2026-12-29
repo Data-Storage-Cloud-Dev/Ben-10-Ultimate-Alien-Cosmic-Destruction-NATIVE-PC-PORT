@@ -1,4 +1,5 @@
 #include "cosmic_recomp_funcs.105.h"
+#include <cstring>
 
 DEFINE_REX_FUNC(sub_820E34D0) {
 	REX_FUNC_PROLOGUE();
@@ -2518,6 +2519,7 @@ DEFINE_REX_FUNC(sub_8215C9E8) {
 }
 
 DEFINE_REX_FUNC(sub_8215E5B8) {
+	// Cosmic callback capacity 64: 8215E5B8
 	REX_FUNC_PROLOGUE();
 	u32 ea{};
 	// mflr r12
@@ -2618,9 +2620,9 @@ loc_8215E644:
 	ctx.lr = 0x8215E658;
 	sub_821C3CD8(ctx, base);
 	// addi r31,r29,76
-	ctx.r31.s64 = ctx.r29.s64 + 76;
+	ctx.r31.s64 = ctx.r29.s64 + 2572;
 	// li r30,10
-	ctx.r30.s64 = 10;
+	ctx.r30.s64 = 64;
 loc_8215E660:
 	// lwz r3,0(r31)
 	ctx.r3.u64 = REX_LOAD_U32(ctx.r31.u32 + 0);
@@ -2661,7 +2663,7 @@ loc_8215E674:
 	// add r11,r11,r29
 	ctx.r11.u64 = ctx.r11.u64 + ctx.r29.u64;
 	// addi r30,r11,444
-	ctx.r30.s64 = ctx.r11.s64 + 444;
+	ctx.r30.s64 = ctx.r11.s64 + 756;
 loc_8215E6A4:
 	// lbz r10,5(r30)
 	ctx.r10.u64 = REX_LOAD_U8(ctx.r30.u32 + 5);
@@ -4726,7 +4728,7 @@ loc_821AE5A8:
 	// li r5,20
 	ctx.r5.s64 = 20;
 	// li r4,1000
-	ctx.r4.s64 = 1000;
+	ctx.r4.s64 = 8000;
 	// bl 0x821a3028
 	ctx.lr = 0x821AE5B8;
 	sub_821A3028(ctx, base);

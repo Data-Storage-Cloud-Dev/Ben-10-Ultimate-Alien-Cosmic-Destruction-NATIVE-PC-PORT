@@ -1,4 +1,5 @@
 #include "cosmic_recomp_funcs.20.h"
+#include <cstring>
 
 DEFINE_REX_FUNC(sub_820E08B0) {
 	REX_FUNC_PROLOGUE();
@@ -2286,6 +2287,7 @@ loc_82159108:
 }
 
 DEFINE_REX_FUNC(sub_8215B7A8) {
+	// Cosmic callback capacity 64: 8215B7A8
 	REX_FUNC_PROLOGUE();
 	// lis r11,-32145
 	ctx.r11.s64 = -2106654720;
@@ -2315,13 +2317,13 @@ loc_8215B7CC:
 	// add r10,r10,r11
 	ctx.r10.u64 = ctx.r10.u64 + ctx.r11.u64;
 	// lwz r8,76(r10)
-	ctx.r8.u64 = REX_LOAD_U32(ctx.r10.u32 + 76);
+	ctx.r8.u64 = REX_LOAD_U32(ctx.r10.u32 + 2572);
 	// cmplw cr6,r8,r6
 	ctx.cr6.Compare<u32>(ctx.r8.u32, ctx.r6.u32, ctx.xer);
 	// bne cr6,0x8215b804
 	if (!ctx.cr6.eq) goto loc_8215B804;
 	// lwz r8,84(r10)
-	ctx.r8.u64 = REX_LOAD_U32(ctx.r10.u32 + 84);
+	ctx.r8.u64 = REX_LOAD_U32(ctx.r10.u32 + 2580);
 	// cmpwi cr6,r8,0
 	ctx.cr6.Compare<i32>(ctx.r8.s32, 0, ctx.xer);
 	// bne cr6,0x8215b804
@@ -2333,7 +2335,7 @@ loc_8215B7CC:
 	// stb r5,57(r11)
 	REX_STORE_U8(ctx.r11.u32 + 57, ctx.r5.u8);
 	// stw r7,84(r10)
-	REX_STORE_U32(ctx.r10.u32 + 84, ctx.r7.u32);
+	REX_STORE_U32(ctx.r10.u32 + 2580, ctx.r7.u32);
 loc_8215B804:
 	// addi r10,r9,1
 	ctx.r10.s64 = ctx.r9.s64 + 1;

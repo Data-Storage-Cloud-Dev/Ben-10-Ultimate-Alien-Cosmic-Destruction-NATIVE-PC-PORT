@@ -1,4 +1,5 @@
 #include "cosmic_recomp_funcs.28.h"
+#include <cstring>
 
 DEFINE_REX_FUNC(sub_820E0D58) {
 	REX_FUNC_PROLOGUE();
@@ -2453,6 +2454,7 @@ loc_82159840:
 }
 
 DEFINE_REX_FUNC(sub_8215AF68) {
+	// Cosmic callback capacity 64: 8215AF68
 	REX_FUNC_PROLOGUE();
 	PPCRegister temp{};
 	u32 ea{};
@@ -2531,7 +2533,7 @@ DEFINE_REX_FUNC(sub_8215AF68) {
 	// beq cr6,0x8215b138
 	if (ctx.cr6.eq) goto loc_8215B138;
 	// addi r11,r27,19
-	ctx.r11.s64 = ctx.r27.s64 + 19;
+	ctx.r11.s64 = ctx.r27.s64 + 32;
 	// rlwinm r10,r11,1,0,30
 	ctx.r10.u64 = __builtin_rotateleft64(ctx.r11.u32 | (ctx.r11.u64 << 32), 1) & 0xFFFFFFFE;
 	// add r11,r11,r10
@@ -2630,7 +2632,7 @@ loc_8215B084:
 	// lwz r9,-12(r30)
 	ctx.r9.u64 = REX_LOAD_U32(ctx.r30.u32 + -12);
 	// addi r11,r31,684
-	ctx.r11.s64 = ctx.r31.s64 + 684;
+	ctx.r11.s64 = ctx.r31.s64 + 2292;
 loc_8215B0A0:
 	// lwz r7,0(r11)
 	ctx.r7.u64 = REX_LOAD_U32(ctx.r11.u32 + 0);
@@ -2652,7 +2654,7 @@ loc_8215B0A0:
 	if (ctx.cr6.lt) goto loc_8215B0A0;
 loc_8215B0C4:
 	// addi r11,r8,171
-	ctx.r11.s64 = ctx.r8.s64 + 171;
+	ctx.r11.s64 = ctx.r8.s64 + 573;
 	// lwz r10,-12(r30)
 	ctx.r10.u64 = REX_LOAD_U32(ctx.r30.u32 + -12);
 	// rlwinm r9,r11,2,0,29
@@ -2691,7 +2693,7 @@ loc_8215B0E0:
 	// add r11,r11,r31
 	ctx.r11.u64 = ctx.r11.u64 + ctx.r31.u64;
 	// addi r11,r11,440
-	ctx.r11.s64 = ctx.r11.s64 + 440;
+	ctx.r11.s64 = ctx.r11.s64 + 752;
 loc_8215B114:
 	// lwzu r10,4(r11)
 	ea = 4 + ctx.r11.u32;
@@ -2730,7 +2732,7 @@ loc_8215B138:
 	// add r11,r11,r31
 	ctx.r11.u64 = ctx.r11.u64 + ctx.r31.u64;
 	// addi r30,r11,448
-	ctx.r30.s64 = ctx.r11.s64 + 448;
+	ctx.r30.s64 = ctx.r11.s64 + 760;
 	// lis r11,-32256
 	ctx.r11.s64 = -2113929216;
 	// lfs f31,5960(r11)
@@ -2848,7 +2850,7 @@ loc_8215B200:
 	// lwz r9,-4(r30)
 	ctx.r9.u64 = REX_LOAD_U32(ctx.r30.u32 + -4);
 	// addi r11,r31,684
-	ctx.r11.s64 = ctx.r31.s64 + 684;
+	ctx.r11.s64 = ctx.r31.s64 + 2292;
 loc_8215B21C:
 	// lwz r7,0(r11)
 	ctx.r7.u64 = REX_LOAD_U32(ctx.r11.u32 + 0);
@@ -2870,7 +2872,7 @@ loc_8215B21C:
 	if (ctx.cr6.lt) goto loc_8215B21C;
 loc_8215B240:
 	// addi r11,r8,171
-	ctx.r11.s64 = ctx.r8.s64 + 171;
+	ctx.r11.s64 = ctx.r8.s64 + 573;
 	// lwz r10,-4(r30)
 	ctx.r10.u64 = REX_LOAD_U32(ctx.r30.u32 + -4);
 	// rlwinm r9,r11,2,0,29
@@ -2909,7 +2911,7 @@ loc_8215B25C:
 	// add r11,r11,r31
 	ctx.r11.u64 = ctx.r11.u64 + ctx.r31.u64;
 	// addi r11,r11,440
-	ctx.r11.s64 = ctx.r11.s64 + 440;
+	ctx.r11.s64 = ctx.r11.s64 + 752;
 loc_8215B290:
 	// lwzu r10,4(r11)
 	ea = 4 + ctx.r11.u32;

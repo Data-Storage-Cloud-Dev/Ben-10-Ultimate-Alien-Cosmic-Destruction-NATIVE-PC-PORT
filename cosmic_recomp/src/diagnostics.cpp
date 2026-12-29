@@ -26,12 +26,6 @@
 #include <dxgi.h>
 #include <windows.h>
 #endif
-#if defined(__linux__)
-#include <fstream>
-#include <sys/utsname.h>
-#include <thread>
-#include <unistd.h>
-#endif
 
 #ifndef COSMIC_BUILD_VERSION
 #define COSMIC_BUILD_VERSION "0.1.0"
@@ -318,65 +312,6 @@ SystemInfo CollectSystemInfo() {
               }
               return a.dxgi_index < b.dxgi_index;
             });
-#elif defined(__linux__)
-  {
-    std::string pretty;
-    std::ifstream osrel("/etc/os-release");
-    std::string line;
-    while (std::getline(osrel, line)) {
-      if (line.rfind("PRETTY_NAME=", 0) == 0) {
-        pretty = line.substr(12);
-        if (pretty.size() >= 2 && pretty.front() == '"' && pretty.back() == '"') {
-          pretty = pretty.substr(1, pretty.size() - 2);
-        }
-        break;
-      }
-    }
-    struct utsname uts{};
-    if (uname(&uts) == 0) {
-      info.os_version = pretty.empty()
-                            ? std::format("Linux {} ({})", uts.release, uts.machine)
-                            : std::format("{} (Linux {} {})", pretty, uts.release, uts.machine);
-    } else {
-      info.os_version = pretty.empty() ? "Linux x64" : pretty;
-    }
-    info.logical_cores = std::thread::hardware_concurrency();
-    const long pages = sysconf(_SC_PHYS_PAGES);
-    const long page_size = sysconf(_SC_PAGE_SIZE);
-    if (pages > 0 && page_size > 0) {
-      info.total_ram_mb = (static_cast<uint64_t>(pages) * static_cast<uint64_t>(page_size)) /
-                          (1024ull * 1024ull);
-    }
-    std::error_code drm_ec;
-    uint32_t gpu_idx = 0;
-    for (const auto& entry : std::filesystem::directory_iterator("/sys/class/drm", drm_ec)) {
-      const std::string name = entry.path().filename().string();
-      if (name.rfind("card", 0) != 0 || name.find('-') != std::string::npos) {
-        continue;
-      }
-      std::ifstream vf(entry.path() / "device/vendor");
-      std::ifstream df(entry.path() / "device/device");
-      std::string vstr, dstr;
-      if (vf >> vstr && df >> dstr) {
-        GpuAdapterInfo gpu;
-        gpu.dxgi_index = gpu_idx++;
-        try {
-          gpu.vendor_id = static_cast<uint32_t>(std::stoul(vstr, nullptr, 16));
-          gpu.device_id = static_cast<uint32_t>(std::stoul(dstr, nullptr, 16));
-        } catch (...) {}
-        if (gpu.vendor_id == 0x10DE) gpu.name = "NVIDIA Vulkan GPU";
-        else if (gpu.vendor_id == 0x1002) gpu.name = "AMD Radeon / RADV Vulkan GPU";
-        else if (gpu.vendor_id == 0x8086) gpu.name = "Intel Vulkan GPU";
-        else gpu.name = "Linux Vulkan GPU";
-        std::ifstream vramf(entry.path() / "device/mem_info_vram_total");
-        uint64_t vram_bytes = 0;
-        if (vramf >> vram_bytes) {
-          gpu.vram_mb = vram_bytes / (1024ull * 1024ull);
-        }
-        info.gpus.push_back(std::move(gpu));
-      }
-    }
-  }
 #else
   info.os_version = "Non-Windows";
 #endif

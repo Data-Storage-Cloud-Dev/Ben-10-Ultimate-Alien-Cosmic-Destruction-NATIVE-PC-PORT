@@ -1,4 +1,5 @@
 #include "cosmic_recomp_funcs.93.h"
+#include <cstring>
 
 DEFINE_REX_FUNC(sub_820E2EC8) {
 	REX_FUNC_PROLOGUE();
@@ -2479,7 +2480,9 @@ loc_8215BC28:
 }
 
 DEFINE_REX_FUNC(sub_8215E208) {
+	// Cosmic callback capacity 64: 8215E208
 	REX_FUNC_PROLOGUE();
+	std::memset(base+ctx.r3.u32+744,0,3876);
 	u32 ea{};
 	// mflr r12
 	ctx.r12.u64 = ctx.lr;
