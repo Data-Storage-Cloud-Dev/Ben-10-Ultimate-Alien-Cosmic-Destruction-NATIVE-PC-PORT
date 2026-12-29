@@ -119,6 +119,22 @@ class GameplayHotkeyListener final : public rex::ui::DialogBase {
   }
 };
 
+class InGameMenuOverlay final : public rex::ui::DialogBase {
+ public:
+  bool Draw(ImGuiIO& io) override {
+    ben10_ingame::DrawInGameMenuWindow(io, "Ben 10 Ultimate Alien: Cosmic Destruction");
+    return true;
+  }
+};
+
+class SpeedrunTimerOverlay final : public rex::ui::DialogBase {
+ public:
+  bool Draw(ImGuiIO& io) override {
+    ben10_ingame::DrawSpeedrunTimerOverlay(io);
+    return true;
+  }
+};
+
 std::unique_ptr<rex::ui::IDialog> CreateMetricsOverlay(rex::ui::IUISystem&) {
   return std::make_unique<MetricsOverlay>();
 }
@@ -127,8 +143,18 @@ std::unique_ptr<rex::ui::IDialog> CreateHotkeyListener(rex::ui::IUISystem&) {
   return std::make_unique<GameplayHotkeyListener>();
 }
 
+std::unique_ptr<rex::ui::IDialog> CreateInGameMenuOverlay(rex::ui::IUISystem&) {
+  return std::make_unique<InGameMenuOverlay>();
+}
+
+std::unique_ptr<rex::ui::IDialog> CreateSpeedrunTimerOverlay(rex::ui::IUISystem&) {
+  return std::make_unique<SpeedrunTimerOverlay>();
+}
+
 constexpr rex::ui::OverlayConfig kMetricsOverlayConfig[] = {
     {"metrics", {rex::VirtualKey::kF10}, CreateMetricsOverlay},
+    {"mod_menu", {rex::VirtualKey::kF4}, CreateInGameMenuOverlay},
+    {"speedrun_timer", {rex::VirtualKey::kF6}, CreateSpeedrunTimerOverlay},
     {"gameplay_hotkeys", {}, CreateHotkeyListener},
 };
 
@@ -146,6 +172,8 @@ rex::Result<void> RegisterMetricsOverlay(rex::ui::IUISystem& ui, bool initial_vi
     return res;
   }
   ui.ShowOverlay("metrics", initial_visible);
+  ui.ShowOverlay("mod_menu", false);
+  ui.ShowOverlay("speedrun_timer", ben10_ingame::State().speedrun_running);
   ui.ShowOverlay("gameplay_hotkeys", true);
   return rex::Ok();
 }
