@@ -11,9 +11,9 @@
 
 #include <rex/logging/log_category.h>
 
+#include "generated/default/cosmic_recomp_funcs.h"
 #include "cosmic_expansion.h"
 #include "gameplay_tweaks.h"
-#include "generated/default/cosmic_recomp_funcs.h"
 #include "photo_mode.h"
 #include "ultimate_script_patcher.h"
 
