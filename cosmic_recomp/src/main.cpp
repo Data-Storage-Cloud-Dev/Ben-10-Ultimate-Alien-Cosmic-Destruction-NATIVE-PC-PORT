@@ -18,6 +18,7 @@
 #include "gameplay_tweaks.h"
 #include "generated/default/cosmic_recomp_init.h"
 #include "metrics_overlay.h"
+#include "ingame_mods_ui.h"
 #include "photo_mode.h"
 #include "vfs_mods.h"
 
@@ -35,8 +36,6 @@ void ApplyTitleSetting(rex::SettingsRegistry& settings, std::string_view key,
 void ApplyControlBindings(rex::SettingsRegistry& settings, const cosmic::ControlConfig& c) {
 #ifdef _WIN32
   ApplyTitleSetting(settings, "hid.drivers", "sdl3,xinput");
-#else
-  ApplyTitleSetting(settings, "hid.drivers", "sdl3");
 #endif
   ApplyTitleSetting(settings, "hid.mnk_mode", c.mnk_mode ? "true" : "false");
   ApplyTitleSetting(settings, "hid.mnk_mouse", c.mnk_mouse ? "true" : "false");
@@ -133,12 +132,7 @@ class CosmicRecompApp : public rex::app::TitleApp {
       ApplyTitleSetting(settings, "gpu.anisotropic_override", "2");
     }
 
-#ifdef _WIN32
-    const bool use_vulkan = (config_.gpu_driver == "vulkan");
-#else
-    const bool use_vulkan = true;
-#endif
-    if (use_vulkan) {
+    if (config_.gpu_driver == "vulkan") {
       if (config_.gpu_adapter >= 0) {
         ApplyTitleSetting(settings, "gpu.vulkan.device", std::to_string(config_.gpu_adapter));
       }
@@ -228,14 +222,19 @@ class CosmicRecompApp : public rex::app::TitleApp {
     cosmic::gameplay::SetFovOffset(config_.fov_offset);
     cosmic::gameplay::SetHudVisible(config_.show_hud);
     cosmic::gameplay::SetUltimateAnytime(config_.ultimate_anytime);
-    cosmic::gameplay::SetGameplayMods(config_.ultimate_infinite_time, config_.ultimate_no_cooldown, config_.infinite_energy, config_.god_mode, config_.hardcore_mode);
+    cosmic::gameplay::SetGameplayMods(config_.ultimate_infinite_time, config_.ultimate_no_cooldown,
+                                      config_.infinite_energy, config_.god_mode,
+                                      config_.hardcore_mode);
 
     cosmic::LogStartupHeader(sys, config_, active_gpu_adapter, config_path, resolved_game_root_,
                                 resolved_saves_dir_, rotation);
-    REXLOG_INFO(" QoL/Mods    : skip_intro={} | overlay={} ({}) | mnk_mode={} | active_mods={}",
-                config_.skip_intro ? "on" : "off", config_.show_overlay ? "on" : "off",
-                config_.overlay_position, config_.controls.mnk_mode ? "on" : "off",
-                config_.enabled_mods.size());
+    REXLOG_INFO(
+        " QoL/Mods    : skip_intro={} | overlay={} ({}) | fov={:+} | hud={} | custom_colors={} | "
+        "ultimate_anytime={} | mnk_mode={} | active_mods={}",
+        config_.skip_intro ? "on" : "off", config_.show_overlay ? "on" : "off",
+        config_.overlay_position, config_.fov_offset, config_.show_hud ? "on" : "off",
+        config_.colors.enabled ? "on" : "off", config_.ultimate_anytime ? "on" : "off",
+        config_.controls.mnk_mode ? "on" : "off", config_.enabled_mods.size());
     if (!loaded && std::filesystem::exists(config_path)) {
       REXLOG_WARN("Failed to parse config.json ({}); using defaults", cfg_err);
     }
@@ -246,7 +245,19 @@ class CosmicRecompApp : public rex::app::TitleApp {
   rex::Result<void> OnInit() override {
     cosmic::ConfigurePhotoMode(resolved_saves_dir_ / "screenshots");
     cosmic::ConfigureMetricsOverlay(selected_gpu_name_, config_.overlay_position);
-    if (config_.discord_rpc) { cosmic::StartDiscordRichPresence("Ben 10 Ultimate Alien: Cosmic Destruction", config_.ultimate_anytime ? "Supremo Livre (L3/F)" : "Jogando no PC (ReXGlue)"); }
+    ben10_ingame::ConfigureInitial(config_.photo_filter, config_.speedrun_timer,
+                                   config_.achievements_toast);
+    if (config_.discord_rpc) {
+      std::string rpc_state = "Jogando no PC (ReXGlue Native)";
+      if (config_.ultimate_anytime && config_.colors.enabled) {
+        rpc_state = "Supremo Livre + Cores Custom";
+      } else if (config_.ultimate_anytime) {
+        rpc_state = "Modo Supremo Livre (L3/F)";
+      } else if (config_.colors.enabled) {
+        rpc_state = "Visual Personalizado";
+      }
+      cosmic::StartDiscordRichPresence("Ben 10 Ultimate Alien: Cosmic Destruction", rpc_state);
+    }
     auto overlay_res = cosmic::RegisterMetricsOverlay(GetUI(), config_.show_overlay);
     if (!overlay_res) {
       REXLOG_WARN("Failed to register metrics overlay: {}", overlay_res.error().GetDescription());
@@ -263,7 +274,8 @@ class CosmicRecompApp : public rex::app::TitleApp {
       }
     }
 
-    const bool need_script_patch = config_.ultimate_anytime || config_.infinite_energy || config_.god_mode || config_.hardcore_mode;
+    const bool need_script_patch = config_.ultimate_anytime || config_.infinite_energy ||
+                                   config_.god_mode || config_.hardcore_mode;
     if (config_.skip_intro || config_.colors.enabled || need_script_patch) {
       std::filesystem::path target_root = resolved_game_root_;
       if (auto cli_root = GetCommandLine().Get("title.game_root"); cli_root && !cli_root->empty()) {
@@ -273,7 +285,8 @@ class CosmicRecompApp : public rex::app::TitleApp {
         target_root = cosmic::Utf8ToPath(std::string(*old_cli));
       }
 
-      if (auto provider = cosmic::CreateCosmicGameProvider(target_root, config_.skip_intro, config_.colors, need_script_patch)) {
+      if (auto provider = cosmic::CreateCosmicGameProvider(
+              target_root, config_.skip_intro, config_.colors, need_script_patch)) {
         return rex::Ok(std::move(provider));
       }
     }
@@ -300,8 +313,7 @@ class CosmicRecompApp : public rex::app::TitleApp {
     if (is_fatal) {
       REXLOG_CRITICAL("Title terminated abnormally: reason={}", reason_name);
       cosmic::LogGuestContextIfBound("TitleExit");
-      cosmic::StopDiscordRichPresence();
-    diag_sink_.LogSessionSummary();
+      diag_sink_.LogSessionSummary();
       rex::log::Flush();
       rex::app::RequestShutdown(1);
     } else {
