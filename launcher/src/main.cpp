@@ -1936,7 +1936,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
           ImGui::SameLine();
           if (ImGui::Button("Escolher...##PickBundleDir")) {
             std::filesystem::path picked;
-            if (PickFolderDialog(hwnd, L"Selecione a pasta bundled-assets/", picked)) {
+            if (BrowseForFolder(hwnd, L"Selecione a pasta bundled-assets/", bpath, picked)) {
               const std::string ps = cosmic::PathToUtf8(picked);
               std::snprintf(bundle_dir_buf.data(), bundle_dir_buf.size(), "%s", ps.c_str());
             }
