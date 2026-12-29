@@ -1,7 +1,8 @@
 #pragma once
 
-// Phases 17, 18 & 19: Unified In-Game Quick Mod Menu (F4 via rex::ui::OverlayConfig),
-// Visual Filters, Speedrun RTA Timer (F6 via rex::ui::OverlayConfig), and Achievement Toasts.
+// Unified In-Game Quick Mod Menu (F2 - 100% conflict-free in ReXGlue SDK),
+// Visible Visual Filters, Speedrun RTA Timer (F6), and Omnitrix Achievement Toasts.
+// Note: ReXGlue SDK reserves F3 (Debug), F4 (Settings), F7 (Achievements).
 
 #include <algorithm>
 #include <chrono>
@@ -51,26 +52,67 @@ inline void PushAchievementToast(std::string title, std::string subtitle) {
 
 inline void DrawVisualFilter(ImGuiIO& io, int filter_mode) {
   if (filter_mode <= 0) return;
-  ImDrawList* bg = ImGui::GetBackgroundDrawList();
+  ImDrawList* dl = ImGui::GetBackgroundDrawList();
   const ImVec2 sz = io.DisplaySize;
+  if (sz.x <= 1.0f || sz.y <= 1.0f) return;
+
   switch (filter_mode) {
-    case 1:  // Noir / Cinematic Dark
-      bg->AddRectFilled(ImVec2(0, 0), sz, IM_COL32(14, 16, 22, 92));
+    case 1: {  // Noir (Cinematografico): dark slate overlay + 2.35:1 cinema letterbox + vignette
+      dl->AddRectFilled(ImVec2(0, 0), sz, IM_COL32(8, 12, 22, 138));
+      const float bar_h = sz.y * 0.095f;
+      dl->AddRectFilled(ImVec2(0, 0), ImVec2(sz.x, bar_h), IM_COL32(0, 0, 0, 245));
+      dl->AddRectFilled(ImVec2(0, sz.y - bar_h), sz, IM_COL32(0, 0, 0, 245));
+      dl->AddLine(ImVec2(0, bar_h), ImVec2(sz.x, bar_h), IM_COL32(180, 195, 220, 70), 1.5f);
+      dl->AddLine(ImVec2(0, sz.y - bar_h), ImVec2(sz.x, sz.y - bar_h), IM_COL32(180, 195, 220, 70), 1.5f);
       break;
-    case 2:  // Retro Sepia
-      bg->AddRectFilled(ImVec2(0, 0), sz, IM_COL32(112, 74, 28, 72));
+    }
+    case 2: {  // Retro Sepia: warm amber wash + vintage vignette + subtle CRT scanlines
+      dl->AddRectFilled(ImVec2(0, 0), sz, IM_COL32(138, 84, 18, 110));
+      dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(sz.x, sz.y * 0.22f),
+                                  IM_COL32(36, 18, 4, 165), IM_COL32(36, 18, 4, 165),
+                                  IM_COL32(36, 18, 4, 0), IM_COL32(36, 18, 4, 0));
+      dl->AddRectFilledMultiColor(ImVec2(0, sz.y * 0.78f), sz,
+                                  IM_COL32(36, 18, 4, 0), IM_COL32(36, 18, 4, 0),
+                                  IM_COL32(36, 18, 4, 165), IM_COL32(36, 18, 4, 165));
+      for (float y = 0.0f; y < sz.y; y += 4.0f) {
+        dl->AddLine(ImVec2(0, y), ImVec2(sz.x, y), IM_COL32(0, 0, 0, 32), 1.0f);
+      }
       break;
-    case 3:  // High Contrast Vignette
-      bg->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(sz.x, sz.y * 0.16f),
-                                  IM_COL32(0, 0, 0, 130), IM_COL32(0, 0, 0, 130),
+    }
+    case 3: {  // Alto Contraste: dramatic 4-edge cinema vignette
+      const float vh = sz.y * 0.24f;
+      const float vw = sz.x * 0.18f;
+      dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(sz.x, vh),
+                                  IM_COL32(0, 0, 0, 200), IM_COL32(0, 0, 0, 200),
                                   IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0));
-      bg->AddRectFilledMultiColor(ImVec2(0, sz.y * 0.84f), sz,
+      dl->AddRectFilledMultiColor(ImVec2(0, sz.y - vh), sz,
                                   IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0),
-                                  IM_COL32(0, 0, 0, 130), IM_COL32(0, 0, 0, 130));
+                                  IM_COL32(0, 0, 0, 200), IM_COL32(0, 0, 0, 200));
+      dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(vw, sz.y),
+                                  IM_COL32(0, 0, 0, 175), IM_COL32(0, 0, 0, 0),
+                                  IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 175));
+      dl->AddRectFilledMultiColor(ImVec2(sz.x - vw, 0), sz,
+                                  IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 175),
+                                  IM_COL32(0, 0, 0, 175), IM_COL32(0, 0, 0, 0));
       break;
-    case 4:  // Omnitrix Night Vision
-      bg->AddRectFilled(ImVec2(0, 0), sz, IM_COL32(12, 68, 28, 64));
+    }
+    case 4: {  // Omnitrix Night Vision: emerald tint + scanlines + tactical corner brackets
+      dl->AddRectFilled(ImVec2(0, 0), sz, IM_COL32(8, 125, 36, 96));
+      for (float y = 0.0f; y < sz.y; y += 5.0f) {
+        dl->AddLine(ImVec2(0, y), ImVec2(sz.x, y), IM_COL32(0, 40, 10, 42), 1.0f);
+      }
+      const ImU32 brk = IM_COL32(60, 255, 110, 190);
+      const float m = 24.0f, l = 42.0f;
+      dl->AddLine(ImVec2(m, m), ImVec2(m + l, m), brk, 2.5f);
+      dl->AddLine(ImVec2(m, m), ImVec2(m, m + l), brk, 2.5f);
+      dl->AddLine(ImVec2(sz.x - m, m), ImVec2(sz.x - m - l, m), brk, 2.5f);
+      dl->AddLine(ImVec2(sz.x - m, m), ImVec2(sz.x - m, m + l), brk, 2.5f);
+      dl->AddLine(ImVec2(m, sz.y - m), ImVec2(m + l, sz.y - m), brk, 2.5f);
+      dl->AddLine(ImVec2(m, sz.y - m), ImVec2(m, sz.y - m - l), brk, 2.5f);
+      dl->AddLine(ImVec2(sz.x - m, sz.y - m), ImVec2(sz.x - m - l, sz.y - m), brk, 2.5f);
+      dl->AddLine(ImVec2(sz.x - m, sz.y - m), ImVec2(sz.x - m, sz.y - m - l), brk, 2.5f);
       break;
+    }
     default:
       break;
   }
@@ -109,7 +151,7 @@ inline void DrawInGameModsOverlay(ImGuiIO& io, const char* /*game_label*/) {
     if (has_toast) {
       ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, 22.0f),
                               ImGuiCond_Always, ImVec2(0.5f, 0.0f));
-      ImGui::SetNextWindowBgAlpha(0.88f);
+      ImGui::SetNextWindowBgAlpha(0.90f);
       ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14.0f);
       ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 10.0f));
       ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.05f, 0.11f, 0.07f, 0.94f));
@@ -144,7 +186,7 @@ inline void DrawSpeedrunTimerOverlay(ImGuiIO& io) {
 
   ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 14.0f, io.DisplaySize.y - 14.0f),
                           ImGuiCond_Always, ImVec2(1.0f, 1.0f));
-  ImGui::SetNextWindowBgAlpha(0.76f);
+  ImGui::SetNextWindowBgAlpha(0.78f);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f);
   ImGui::PushStyleColor(ImGuiCol_Border,
                         s.speedrun_running ? ImVec4(0.24f, 0.96f, 0.44f, 0.95f)
@@ -165,22 +207,22 @@ inline void DrawSpeedrunTimerOverlay(ImGuiIO& io) {
   ImGui::PopStyleVar();
 }
 
-// Native F4 overlay (registered in rex::ui::OverlayConfig with VirtualKey::kF4)
+// Native F2 overlay (registered in rex::ui::OverlayConfig with VirtualKey::kF2 - 100% free!)
 inline void DrawInGameMenuWindow(ImGuiIO& io, const char* game_label) {
   auto& s = State();
   ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f),
                           ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(400.0f, 0.0f), ImGuiCond_Always);
+  ImGui::SetNextWindowSize(ImVec2(410.0f, 0.0f), ImGuiCond_Always);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
-  ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.05f, 0.09f, 0.07f, 0.94f));
+  ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.05f, 0.09f, 0.07f, 0.95f));
   ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.24f, 0.96f, 0.44f, 0.95f));
-  if (ImGui::Begin("Omnitrix In-Game Mod Menu [F4]", nullptr,
+  if (ImGui::Begin("Omnitrix In-Game Mod Menu [F2]", nullptr,
                    ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize)) {
     ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.0f), "%s", game_label);
     ImGui::Separator();
 
     static constexpr const char* kFilters[] = {
-        "Original", "Noir (Cinematografico)", "Retro Sepia", "Alto Contraste", "Omnitrix Night"};
+        "Original", "Noir (Cinema + Letterbox)", "Retro Sepia (CRT)", "Alto Contraste (Vignette)", "Omnitrix Night Vision"};
     ImGui::Combo("Filtro Visual", &s.visual_filter, kFilters, 5);
 
     ImGui::Spacing();
@@ -198,12 +240,12 @@ inline void DrawInGameMenuWindow(ImGuiIO& io, const char* game_label) {
     ImGui::Checkbox("Pop-ups de Conquistas (Omnitrix Toast)", &s.achievements_enabled);
     ImGui::SameLine();
     if (ImGui::SmallButton("Testar Toast")) {
-      PushAchievementToast("Hero Time!", "Menu In-Game [F4] ativo e funcionando!");
+      PushAchievementToast("Hero Time!", "Menu In-Game [F2] ativo e funcionando!");
     }
 
     ImGui::Spacing();
     ImGui::Separator();
-    ImGui::TextDisabled("Atalhos: [F4] Menu Mods | [F6] Timer | [F8] HUD | [F9] Foto | [F10] FPS");
+    ImGui::TextDisabled("Atalhos: [F2] Menu Mods | [F6] Timer | [F8] HUD | [F9] Foto | [F10] FPS");
   }
   ImGui::End();
   ImGui::PopStyleColor(2);

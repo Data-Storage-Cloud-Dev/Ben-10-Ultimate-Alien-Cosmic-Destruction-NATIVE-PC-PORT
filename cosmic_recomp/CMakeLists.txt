@@ -16,9 +16,6 @@ option(
 
 if (REXSDK_DIR)
   add_subdirectory("${REXSDK_DIR}" rexglue-sdk)
-  if (ANDROID AND EXISTS "${REXSDK_DIR}/cmake/rexglue_android.cmake")
-    include("${REXSDK_DIR}/cmake/rexglue_android.cmake")
-  endif ()
 else ()
   find_package(rexglue 0.16.1 REQUIRED CONFIG)
 endif ()
@@ -78,7 +75,7 @@ if (COSMIC_USE_PREGENERATED)
   target_compile_definitions(
     cosmic_recomp_common
     PRIVATE
-      COSMIC_BUILD_VERSION="0.9.0"
+      COSMIC_BUILD_VERSION="1.0.2"
       COSMIC_GIT_COMMIT="${COSMIC_GIT_COMMIT}"
       REXGLUE_BUILD_CONFIG="$<CONFIG>"
   )
@@ -96,10 +93,7 @@ if (COSMIC_USE_PREGENERATED)
   )
   target_compile_options(cosmic_recomp_recompiled PRIVATE ${REXGLUE_RECOMP_OPTIONS})
 
-  if (ANDROID)
-    # On Android, ReXActivity loads libcosmic_recomp.so and invokes SDL_main exported by REX_TITLE_APP.
-    add_library(cosmic_recomp SHARED src/main.cpp)
-  elseif (WIN32)
+  if (WIN32)
     add_executable(cosmic_recomp WIN32 src/main.cpp)
   else ()
     add_executable(cosmic_recomp src/main.cpp)
@@ -112,14 +106,14 @@ if (COSMIC_USE_PREGENERATED)
   target_compile_definitions(
     cosmic_recomp
     PRIVATE
-      COSMIC_BUILD_VERSION="0.9.0"
+      COSMIC_BUILD_VERSION="1.0.2"
       COSMIC_GIT_COMMIT="${COSMIC_GIT_COMMIT}"
   )
   target_link_libraries(
     cosmic_recomp PRIVATE cosmic_recomp_recompiled cosmic_recomp_common rex::sdk
   )
   if (WIN32)
-    target_link_libraries(cosmic_recomp PRIVATE dxgi psapi)
+    target_link_libraries(cosmic_recomp PRIVATE dxgi psapi gdi32 user32)
   endif ()
   if (REXGLUE_SHADER_CACHE_SOURCE)
     target_sources(cosmic_recomp PRIVATE ${REXGLUE_SHADER_CACHE_SOURCE})
@@ -130,14 +124,6 @@ if (COSMIC_USE_PREGENERATED)
     )
   endif ()
   rexglue_configure_target(cosmic_recomp)
-  if (ANDROID AND COMMAND rexglue_add_android_apk)
-    rexglue_add_android_apk(
-      cosmic_recomp_apk
-      TARGET cosmic_recomp
-      PACKAGE "dev.ben10recomp.cosmicdestruction"
-      LABEL "Ben 10 Ultimate Alien: Cosmic Destruction"
-    )
-  endif ()
 else ()
   rexglue_project(cosmic_recomp OUTPUT_DIR generated/default)
 
@@ -146,15 +132,12 @@ else ()
   target_compile_definitions(
     cosmic_recomp_common
     PRIVATE
-      COSMIC_BUILD_VERSION="0.9.0"
+      COSMIC_BUILD_VERSION="1.0.2"
       COSMIC_GIT_COMMIT="${COSMIC_GIT_COMMIT}"
       REXGLUE_BUILD_CONFIG="$<CONFIG>"
   )
 
-  if (ANDROID)
-    # On Android, ReXActivity loads libcosmic_recomp.so and invokes SDL_main exported by REX_TITLE_APP.
-    add_library(cosmic_recomp SHARED src/main.cpp)
-  elseif (WIN32)
+  if (WIN32)
     add_executable(cosmic_recomp WIN32 src/main.cpp)
   else ()
     add_executable(cosmic_recomp src/main.cpp)
@@ -164,11 +147,11 @@ else ()
   target_compile_definitions(
     cosmic_recomp
     PRIVATE
-      COSMIC_BUILD_VERSION="0.9.0"
+      COSMIC_BUILD_VERSION="1.0.2"
       COSMIC_GIT_COMMIT="${COSMIC_GIT_COMMIT}"
   )
   target_link_libraries(cosmic_recomp PRIVATE cosmic_recomp_common)
   if (WIN32)
-    target_link_libraries(cosmic_recomp PRIVATE dxgi psapi)
+    target_link_libraries(cosmic_recomp PRIVATE dxgi psapi gdi32 user32)
   endif ()
 endif ()
