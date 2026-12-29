@@ -7,7 +7,7 @@
 
 Port nativo multiplataforma (**Windows x64**, **Linux x64 / Steam Deck** e **Android ARM64**) do jogo de Xbox 360 **Ben 10 Ultimate Alien: Cosmic Destruction** (*Title ID `445007F7`*, Papaya Studio), construído por meio de **recompilação estática PowerPC → C++** com o **[ReXGlue SDK 0.16.1](https://github.com/rexglue/rexglue-sdk)**.
 
-> **Status da Última Build (`v1.1.0`):** Esta versão foi **compilada e validada automaticamente no GitHub Actions**, mas **ainda não foi testada manualmente em gameplay pelo mantenedor**. Caso encontre qualquer problema ao testar, use o botão **Copiar Resumo de Diagnóstico** no Launcher e abra uma Issue com o `logs/latest.log`.
+> **Status da Última Build (`v1.1.1`):** Esta versão foi **compilada e validada automaticamente no GitHub Actions**, mas **ainda não foi testada manualmente em gameplay pelo mantenedor**. Caso encontre qualquer problema ao testar, use o botão **Copiar Resumo de Diagnóstico** no Launcher e abra uma Issue com o `logs/latest.log`.
 
 > **Aviso Legal / Disclaimer:** Este repositório **NÃO contém** nenhuma ISO, `default.xex`, vídeos, áudio, texturas, modelos, `bundled-assets/` ou qualquer arquivo protegido por direitos autorais da Cartoon Network, D3Publisher, Papaya Studio ou Microsoft. Você **precisa fornecer os arquivos extraídos da sua própria cópia legal** do jogo de Xbox 360 na pasta `extracted/`.
 
@@ -21,7 +21,7 @@ Port nativo multiplataforma (**Windows x64**, **Linux x64 / Steam Deck** e **And
 
 ## Como obter e instalar o Pacote de Expansão (`bundled-assets/`)
 
-O runtime `v1.1.0` já inclui **todo o suporte nativo** para **Four Arms (Form 19)**, **Chromastone (20)**, **Jetray (21)**, **Goop (22)**, **Cannonbolt (23)**, **Ultimate Cannonbolt (24)**, **Ultimate Way Big (25)**, **animações `.cdelta`** e **Ultimatrix HD no pulso do Ben (Verde / Realista / Potis Altiare)** — porém os arquivos binários de assets (`bundled-assets/`) **não são distribuídos neste repositório** por questões de direitos autorais.
+O runtime `v1.1.1` já inclui **todo o suporte nativo** para **Four Arms (Form 19)**, **Chromastone (20)**, **Jetray (21)**, **Goop (22)**, **Cannonbolt (23)**, **Ultimate Cannonbolt (24)**, **Ultimate Way Big (25)**, **animações `.cdelta`** e **Ultimatrix HD no pulso do Ben (Verde / Realista / Potis Altiare)** — porém os arquivos binários de assets (`bundled-assets/`) **não são distribuídos neste repositório** por questões de direitos autorais.
 
 ### Passo a Passo para Instalar a Expansão (100% Não-Destrutivo)
 1. **Obtenha ou prepare a pasta `bundled-assets/`:**
@@ -37,7 +37,12 @@ O runtime `v1.1.0` já inclui **todo o suporte nativo** para **Four Arms (Form 1
 
 ---
 
-## Funcionalidades (Mods) Disponíveis (`v1.1.0`)
+## Funcionalidades (Mods) Disponíveis (`v1.1.1`)
+
+- **Correções da `v1.1.1`:**
+  - **VFS Unificado (Cores + HUD + Mods ativos juntos):** mods em `mods/` agora passam pelo mesmo pipeline do `FilteredHostFileProvider`, corrigindo a recolorização da jaqueta/Omnitrix/HUD/aliens quando `cosmic_expansion` ou `va_*` estão ativos.
+  - **Instalador completo da Expansão (`tools/install_cosmic_expansion.py`):** agora gera `gld_xbx.ds` realocado, `circdisp.ds` com 16 slots na roda do Omnitrix, tabela de upgrades `upgrade_init_5b258dcd.bin`, `extra_forms.ds` e os 8 bancos de animações `l_*/a_*_s.xbx`, com suporte a execução silenciosa (`CreateProcessW`) e ativação automática de `cosmic_expansion`, `Master Control` e `Supremo Livre` no `CosmicLauncher`.
+  - **Importador `VA -> CD`:** ativa automaticamente os mods `va_*` importados e corrige o typo de exibição (`100%% local`).
 
 - **Expansão Completa de Aliens & Formas (via `bundled-assets/` em `mods/cosmic_expansion/`):**
   - **Four Arms (Quatro Braços)** como slot próprio (`Form 19`), sem substituir nenhum alien original.

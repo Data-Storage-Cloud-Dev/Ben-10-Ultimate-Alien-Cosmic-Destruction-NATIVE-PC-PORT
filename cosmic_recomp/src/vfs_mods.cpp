@@ -25,6 +25,7 @@ constexpr uint32_t kBenJacketTexId = 0x89F54DFDu;
 constexpr uint32_t kBenOmnitrixTexId = 0x14934253u;
 constexpr uint32_t kTexFormatDxt1 = 0x90434000u;
 constexpr uint32_t kTexFormatDxt5 = 0xA0848000u;
+constexpr uint32_t kTexFormatArgb8888 = 0x52048888u;
 constexpr uint32_t kVapsOuterKind = 0x00080C00u;
 constexpr uint32_t kVapsTexKindA = 0x00071C00u;
 constexpr uint32_t kVapsTexKindB = 0x000B1C00u;
@@ -186,11 +187,44 @@ bool RecolorRgb565Endpoint(uint16_t& color, const RecolorRule& rule) {
   return true;
 }
 
-// Recolors DXT1 or DXT5 color endpoints in-place (preserving Xbox 360 big-endian u16 layout and
-// DXT1 4-color vs 3-color ordering invariants).
+// Recolors DXT1, DXT5, or uncompressed ARGB8888 (0x52048888) textures in-place
+// (preserving Xbox 360 big-endian layout and DXT1 4-color vs 3-color ordering invariants).
 size_t RecolorDxtPayload(std::vector<uint8_t>& tex_data, uint32_t fmt, const RecolorRule& rule) {
   if (tex_data.size() <= 128u) {
     return 0;
+  }
+  if (fmt == kTexFormatArgb8888) {
+    size_t modified_px = 0;
+    for (size_t pos = 128u; pos + 4u <= tex_data.size(); pos += 4u) {
+      // Xbox 360 big-endian A8R8G8B8: [A, R, G, B]
+      const uint8_t a = tex_data[pos];
+      if (a < 8u) {
+        continue;
+      }
+      const float r = static_cast<float>(tex_data[pos + 1u]) / 255.0f;
+      const float g = static_cast<float>(tex_data[pos + 2u]) / 255.0f;
+      const float b = static_cast<float>(tex_data[pos + 3u]) / 255.0f;
+      float h = 0.0f, s = 0.0f, v = 0.0f;
+      RgbToHsv(r, g, b, h, s, v);
+      if (h < rule.min_hue || h > rule.max_hue || s < rule.min_sat || v < rule.min_val) {
+        continue;
+      }
+      float nr = r, ng = g, nb = b;
+      if (rule.target_s < 0.08f) {
+        const float nv = std::clamp(v * (0.20f + 0.80f * rule.target_v), 0.0f, 1.0f);
+        nr = ng = nb = nv;
+      } else {
+        const float ns = std::clamp(s * (0.35f + 0.65f * rule.target_s) + 0.12f * rule.target_s,
+                                    0.0f, 1.0f);
+        const float nv = std::clamp(v * (0.45f + 0.55f * rule.target_v), 0.0f, 1.0f);
+        HsvToRgb(rule.target_h, ns, nv, nr, ng, nb);
+      }
+      tex_data[pos + 1u] = static_cast<uint8_t>(std::clamp(std::lround(nr * 255.0f), 0L, 255L));
+      tex_data[pos + 2u] = static_cast<uint8_t>(std::clamp(std::lround(ng * 255.0f), 0L, 255L));
+      tex_data[pos + 3u] = static_cast<uint8_t>(std::clamp(std::lround(nb * 255.0f), 0L, 255L));
+      ++modified_px;
+    }
+    return modified_px;
   }
   const bool is_dxt1 = (fmt == kTexFormatDxt1);
   const bool is_dxt5 = (fmt == kTexFormatDxt5);
@@ -363,7 +397,7 @@ void CollectTexturePatchesFromVaps(std::ifstream& stream, uint64_t file_size, ui
       continue;
     }
     const uint32_t fmt = ReadBE32(tex_hdr);
-    if (fmt != kTexFormatDxt1 && fmt != kTexFormatDxt5) {
+    if (fmt != kTexFormatDxt1 && fmt != kTexFormatDxt5 && fmt != kTexFormatArgb8888) {
       continue;
     }
 
@@ -642,7 +676,8 @@ class FilteredHostFileProvider final : public rex::filesystem::IFileSystemProvid
  public:
   FilteredHostFileProvider(std::filesystem::path root, bool skip_intro,
                            const CustomColorsConfig& colors, bool ultimate_anytime,
-                           std::string game_language, std::filesystem::path mods_dir)
+                           std::string game_language, std::filesystem::path mods_dir,
+                           const std::vector<std::string>& enabled_mods)
       : root_(std::move(root)),
         skip_intro_(skip_intro),
         colors_(colors),
@@ -650,6 +685,112 @@ class FilteredHostFileProvider final : public rex::filesystem::IFileSystemProvid
         game_language_(std::move(game_language)),
         mods_dir_(std::move(mods_dir)) {
     IndexDirectory("", root_);
+
+    // Fold active mod overlays directly into this provider (lowest -> highest priority) so
+    // live color recoloring, globals.ds patching, and text translation ALL apply to modded files.
+    bool expansion_enabled = false;
+    if (!enabled_mods.empty() && !mods_dir_.empty()) {
+      const auto discovered = ScanModsDirectory(mods_dir_);
+      std::unordered_map<std::string, ModInfo> mod_map;
+      for (const auto& m : discovered) {
+        mod_map[m.folder_name] = m;
+      }
+
+      // Log active mods in priority order (#1 highest)
+      size_t priority = 1;
+      for (const auto& folder_name : enabled_mods) {
+        std::error_code ec;
+        const std::filesystem::path mod_path = mods_dir_ / Utf8ToPath(folder_name);
+        if (!std::filesystem::exists(mod_path, ec) || !std::filesystem::is_directory(mod_path, ec)) {
+          REXLOG_WARN("Mods: enabled mod '{}' not found at {}", folder_name, PathToUtf8(mod_path));
+          continue;
+        }
+        if (folder_name == "cosmic_expansion") {
+          expansion_enabled = true;
+        }
+        if (auto it = mod_map.find(folder_name); it != mod_map.end()) {
+          REXLOG_INFO("Mods: [#{}] Active '{}' v{} by {} ({} asset file(s)) -> {}", priority++,
+                      it->second.name, it->second.version, it->second.author, it->second.file_count,
+                      PathToUtf8(mod_path));
+        } else {
+          REXLOG_INFO("Mods: [#{}] Active '{}' -> {}", priority++, folder_name, PathToUtf8(mod_path));
+        }
+      }
+
+      // Apply overlays lowest-to-highest so enabled_mods[0] always wins on conflicts
+      for (auto it = enabled_mods.rbegin(); it != enabled_mods.rend(); ++it) {
+        std::error_code ec;
+        const std::filesystem::path mod_path = mods_dir_ / Utf8ToPath(*it);
+        if (std::filesystem::exists(mod_path, ec) && std::filesystem::is_directory(mod_path, ec)) {
+          IndexOverlayDirectory("", mod_path);
+        }
+      }
+    }
+
+    // Apply in-memory scripts & translations AFTER all mod overlays are resolved.
+    if (ultimate_anytime_ || expansion_enabled) {
+      if (auto git = nodes_.find("global\\scripts\\globals.ds"); git != nodes_.end()) {
+        std::ifstream g_in(git->second.host_path, std::ios::binary | std::ios::ate);
+        if (g_in.is_open()) {
+          const auto gsz = g_in.tellg();
+          if (gsz > 8 && gsz < 4 * 1024 * 1024) {
+            std::vector<uint8_t> raw(static_cast<size_t>(gsz));
+            g_in.seekg(0, std::ios::beg);
+            if (g_in.read(reinterpret_cast<char*>(raw.data()), gsz)) {
+              std::vector<uint8_t> extra_forms_buf;
+              std::vector<uint8_t> upgrade_init_buf;
+              const std::vector<uint8_t>* extra_ptr = nullptr;
+              const std::vector<uint8_t>* upgrade_ptr = nullptr;
+              if (expansion_enabled && !mods_dir_.empty()) {
+                const auto exp_scripts = mods_dir_ / "cosmic_expansion" / "global" / "scripts";
+                const auto ef_path = exp_scripts / "extra_forms.ds";
+                std::ifstream ef_in(ef_path, std::ios::binary | std::ios::ate);
+                if (ef_in.is_open()) {
+                  const auto efsz = ef_in.tellg();
+                  if (efsz > 8 && efsz < 4 * 1024 * 1024) {
+                    extra_forms_buf.resize(static_cast<size_t>(efsz));
+                    ef_in.seekg(0, std::ios::beg);
+                    if (ef_in.read(reinterpret_cast<char*>(extra_forms_buf.data()), efsz)) {
+                      extra_ptr = &extra_forms_buf;
+                    }
+                  }
+                }
+                const auto up_path = exp_scripts / "upgrade_init_5b258dcd.bin";
+                std::ifstream up_in(up_path, std::ios::binary | std::ios::ate);
+                if (up_in.is_open()) {
+                  const auto upsz = up_in.tellg();
+                  if (upsz >= 4 && upsz < 256 * 1024) {
+                    upgrade_init_buf.resize(static_cast<size_t>(upsz));
+                    up_in.seekg(0, std::ios::beg);
+                    if (up_in.read(reinterpret_cast<char*>(upgrade_init_buf.data()), upsz)) {
+                      upgrade_ptr = &upgrade_init_buf;
+                    }
+                  }
+                }
+              }
+              auto patched = std::make_shared<std::vector<uint8_t>>();
+              if (PatchGlobalsDsForUltimateAnytime(raw, *patched, extra_ptr, upgrade_ptr,
+                                                   expansion_enabled)) {
+                patched_globals_ds_ = std::move(patched);
+                UpdateNodeSize("global\\scripts", "global\\scripts\\globals.ds",
+                               patched_globals_ds_->size());
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (!game_language_.empty() && game_language_ != "original") {
+      if (auto xit = nodes_.find("global\\scripts\\xbx_us.txt"); xit != nodes_.end()) {
+        if (auto translated = BuildTranslatedGameText(xit->second.host_path.parent_path(),
+                                                      mods_dir_, game_language_)) {
+          translated_xbx_us_ = std::move(translated);
+          UpdateNodeSize("global\\scripts", "global\\scripts\\xbx_us.txt",
+                         translated_xbx_us_->size());
+        }
+      }
+    }
   }
 
   rex::Result<rex::filesystem::FileStat> Stat(std::string_view path) override {
@@ -760,6 +901,91 @@ class FilteredHostFileProvider final : public rex::filesystem::IFileSystemProvid
     rex::filesystem::FileStat stat;
   };
 
+  void UpdateNodeSize(const std::string& parent_key, const std::string& key, uint64_t new_size) {
+    const uint64_t alloc =
+        ((new_size + rex::filesystem::kBytesPerSector - 1) / rex::filesystem::kBytesPerSector) *
+        rex::filesystem::kBytesPerSector;
+    if (auto it = nodes_.find(key); it != nodes_.end()) {
+      it->second.stat.size = new_size;
+      it->second.stat.allocation_size = alloc;
+    }
+    if (auto cit = children_.find(parent_key); cit != children_.end()) {
+      for (auto& st : cit->second) {
+        if (NormalizeRelKey(st.path) == key) {
+          st.size = new_size;
+          st.allocation_size = alloc;
+          break;
+        }
+      }
+    }
+  }
+
+  void IndexOverlayDirectory(const std::string& parent_key, const std::filesystem::path& dir_path) {
+    std::error_code ec;
+    auto& child_list = children_[parent_key];
+    for (const auto& entry : std::filesystem::directory_iterator(dir_path, ec)) {
+      const std::string name = PathToUtf8(entry.path().filename());
+      if (name.empty() || name == "." || name == "..") {
+        continue;
+      }
+      // Skip non-game mod metadata / helper folders at mod root
+      const std::string lower_name = NormalizeRelKey(name);
+      if (parent_key.empty() &&
+          (lower_name == "mod.json" || lower_name == "readme.md" || lower_name == "readme.txt" ||
+           lower_name == "user")) {
+        continue;
+      }
+      const std::string rel_path = parent_key.empty() ? name : (parent_key + "\\" + name);
+      const std::string key = NormalizeRelKey(rel_path);
+      const bool is_dir = entry.is_directory(ec);
+
+      if (is_dir) {
+        if (nodes_.find(key) == nodes_.end()) {
+          rex::filesystem::FileStat st;
+          st.name = name;
+          st.path = rel_path;
+          st.attributes = rex::filesystem::FileAttributes::kDirectory;
+          Node node;
+          node.host_path = entry.path();
+          node.stat = st;
+          nodes_[key] = std::move(node);
+          child_list.push_back(st);
+        }
+        IndexOverlayDirectory(key, entry.path());
+      } else {
+        rex::filesystem::FileStat st;
+        st.name = name;
+        st.path = rel_path;
+        st.attributes = rex::filesystem::FileAttributes::kNormal;
+        st.size = entry.file_size(ec);
+        if (ec) st.size = 0;
+        st.allocation_size =
+            ((st.size + rex::filesystem::kBytesPerSector - 1) / rex::filesystem::kBytesPerSector) *
+            rex::filesystem::kBytesPerSector;
+
+        auto existing = nodes_.find(key);
+        if (existing != nodes_.end()) {
+          existing->second.host_path = entry.path();
+          existing->second.stat.size = st.size;
+          existing->second.stat.allocation_size = st.allocation_size;
+          for (auto& cst : child_list) {
+            if (NormalizeRelKey(cst.path) == key) {
+              cst.size = st.size;
+              cst.allocation_size = st.allocation_size;
+              break;
+            }
+          }
+        } else {
+          Node node;
+          node.host_path = entry.path();
+          node.stat = st;
+          nodes_[key] = std::move(node);
+          child_list.push_back(st);
+        }
+      }
+    }
+  }
+
   void IndexDirectory(const std::string& parent_key, const std::filesystem::path& dir_path) {
     std::error_code ec;
     auto& child_list = children_[parent_key];
@@ -790,46 +1016,6 @@ class FilteredHostFileProvider final : public rex::filesystem::IFileSystemProvid
         st.size = entry.file_size(ec);
         if (ec) {
           st.size = 0;
-        }
-        if (ultimate_anytime_ && key == "global\\scripts\\globals.ds" && st.size > 0 &&
-            st.size < 4u * 1024u * 1024u) {
-          std::ifstream g_in(entry.path(), std::ios::binary);
-          if (g_in.is_open()) {
-            std::vector<uint8_t> raw(static_cast<size_t>(st.size));
-            g_in.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size()));
-            if (static_cast<size_t>(g_in.gcount()) == raw.size()) {
-              std::vector<uint8_t> extra_forms_buf;
-              const std::vector<uint8_t>* extra_ptr = nullptr;
-              if (!mods_dir_.empty()) {
-                const auto ef_path =
-                    mods_dir_ / "cosmic_expansion" / "global" / "scripts" / "extra_forms.ds";
-                std::ifstream ef_in(ef_path, std::ios::binary | std::ios::ate);
-                if (ef_in.is_open()) {
-                  const auto efsz = ef_in.tellg();
-                  if (efsz > 8 && efsz < 4 * 1024 * 1024) {
-                    extra_forms_buf.resize(static_cast<size_t>(efsz));
-                    ef_in.seekg(0, std::ios::beg);
-                    if (ef_in.read(reinterpret_cast<char*>(extra_forms_buf.data()), efsz)) {
-                      extra_ptr = &extra_forms_buf;
-                    }
-                  }
-                }
-              }
-              auto patched = std::make_shared<std::vector<uint8_t>>();
-              if (PatchGlobalsDsForUltimateAnytime(raw, *patched, extra_ptr)) {
-                patched_globals_ds_ = std::move(patched);
-                st.size = patched_globals_ds_->size();
-              }
-            }
-          }
-        }
-        if (key == "global\\scripts\\xbx_us.txt" && !game_language_.empty() &&
-            game_language_ != "original") {
-          if (auto translated =
-                  BuildTranslatedGameText(entry.path().parent_path(), mods_dir_, game_language_)) {
-            translated_xbx_us_ = std::move(translated);
-            st.size = translated_xbx_us_->size();
-          }
         }
         st.allocation_size =
             ((st.size + rex::filesystem::kBytesPerSector - 1) / rex::filesystem::kBytesPerSector) *
@@ -904,7 +1090,7 @@ std::vector<rex::filesystem::MountSource> BuildModVfsOverlays(
 std::shared_ptr<rex::filesystem::IFileSystemProvider> CreateCosmicGameProvider(
     const std::filesystem::path& game_root, bool skip_intro, const CustomColorsConfig& colors,
     bool ultimate_anytime, const std::string& game_language,
-    const std::filesystem::path& mods_dir) {
+    const std::filesystem::path& mods_dir, const std::vector<std::string>& enabled_mods) {
   std::error_code ec;
   if (!std::filesystem::exists(game_root, ec) || !std::filesystem::is_directory(game_root, ec)) {
     REXLOG_WARN("CosmicVFS: game_root '{}' is not a directory; falling back to default mount",
@@ -912,12 +1098,13 @@ std::shared_ptr<rex::filesystem::IFileSystemProvider> CreateCosmicGameProvider(
     return nullptr;
   }
   auto provider = std::make_shared<FilteredHostFileProvider>(
-      game_root, skip_intro, colors, ultimate_anytime, game_language, mods_dir);
+      game_root, skip_intro, colors, ultimate_anytime, game_language, mods_dir, enabled_mods);
   REXLOG_INFO(
-      "CosmicVFS: mounted filtered VFS over '{}' (skip_intro={} [{} skipped], custom_colors={}, "
-      "scripts={}, game_lang={})",
+      "CosmicVFS: mounted unified VFS over '{}' (skip_intro={} [{} skipped], custom_colors={}, "
+      "scripts={}, game_lang={}, mods={})",
       PathToUtf8(game_root), skip_intro ? "on" : "off", provider->SkippedIntroCount(),
-      colors.enabled ? "on" : "off", ultimate_anytime ? "on" : "off", game_language);
+      colors.enabled ? "on" : "off", ultimate_anytime ? "on" : "off", game_language,
+      enabled_mods.size());
   return provider;
 }
 

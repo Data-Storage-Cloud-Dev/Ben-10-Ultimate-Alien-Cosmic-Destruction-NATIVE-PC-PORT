@@ -1789,7 +1789,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             }
           }
 
-          ImGui::TextDisabled("Pasta extracted/ do Vilgax Attacks (100% local, nao altera arquivos originais):");
+          ImGui::TextDisabled("Pasta extracted/ do Vilgax Attacks (100%% local, nao altera arquivos originais):");
           ImGui::SetNextItemWidth(std::max(260.0f, ImGui::GetContentRegionAvail().x - 110.0f));
           ImGui::InputTextWithHint("##VaExtractedPath",
                                    "C:\\...\\Ben 10 - Alien Force - Vilgax Attacks\\extracted",
@@ -1851,8 +1851,17 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
                 va_catalog[selected_va_alien], cd_slots[selected_cd_slot], import_va_skel,
                 import_va_anims);
             if (r.ok) {
+              const std::string mod_folder =
+                  "va_" + std::string(va_catalog[selected_va_alien].id);
               state.RefreshMods();
-              state.SetToast(r.message, false, now_sec);
+              if (!state.IsModEnabled(mod_folder)) {
+                state.config.enabled_mods.insert(state.config.enabled_mods.begin(), mod_folder);
+              }
+              std::string save_err;
+              cosmic::SaveAppConfig(state.config_path, state.config, save_err);
+              state.SetToast(r.message + " (ativado automaticamente -> slot " +
+                                 cd_slots[selected_cd_slot].display_name + ")",
+                             false, now_sec);
             } else {
               state.SetToast(r.message, true, now_sec);
             }
@@ -1866,6 +1875,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             const auto va_root = std::filesystem::path(va_extracted_buf.data());
             int ok_cnt = 0;
             std::string last_err;
+            std::vector<std::string> imported_folders;
+            std::string slot_summary;
             for (const auto& al : va_catalog) {
               const cosmic::CdSlotDef* tgt = &cd_slots[0];
               for (const auto& sl : cd_slots) {
@@ -1876,14 +1887,35 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
               }
               const auto r = cosmic::ImportVaAlienToCdMod(va_root, cd_root, state.mods_dir,
                                                           al, *tgt, import_va_skel, import_va_anims);
-              if (r.ok) ++ok_cnt;
-              else last_err = r.message;
+              if (r.ok) {
+                ++ok_cnt;
+                imported_folders.push_back("va_" + std::string(al.id));
+                if (!slot_summary.empty()) slot_summary += ", ";
+                slot_summary += std::string(al.display_name) + "->" + tgt->display_name;
+              } else {
+                last_err = r.message;
+              }
             }
             state.RefreshMods();
+            for (auto it = imported_folders.rbegin(); it != imported_folders.rend(); ++it) {
+              auto pos = std::find(state.config.enabled_mods.begin(),
+                                   state.config.enabled_mods.end(), *it);
+              if (pos != state.config.enabled_mods.end()) {
+                state.config.enabled_mods.erase(pos);
+              }
+              state.config.enabled_mods.insert(state.config.enabled_mods.begin(), *it);
+            }
+            if (ok_cnt > 0) {
+              std::string save_err;
+              cosmic::SaveAppConfig(state.config_path, state.config, save_err);
+            }
             if (ok_cnt == static_cast<int>(va_catalog.size())) {
-              state.SetToast("Todos os 5 aliens do VA (Chromastone, Jetray, Goop, Cannonbolt, Brainstorm) importados para mods/!", false, now_sec);
+              state.SetToast("5/5 aliens VA importados e ativados! Slots: " + slot_summary,
+                             false, now_sec);
             } else if (ok_cnt > 0) {
-              state.SetToast("Importados " + std::to_string(ok_cnt) + "/5 aliens. Ultimo erro: " + last_err, true, now_sec);
+              state.SetToast("Importados " + std::to_string(ok_cnt) + "/5 aliens (" +
+                                 slot_summary + "). Erro: " + last_err,
+                             true, now_sec);
             } else {
               state.SetToast("Erro na importacao: " + last_err, true, now_sec);
             }
@@ -1955,23 +1987,86 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             if (!std::filesystem::exists(script)) {
               state.SetToast("Script tools/install_cosmic_expansion.py nao encontrado.", true, now_sec);
             } else {
-              std::string cmd = "python \"" + cosmic::PathToUtf8(script) + "\" --extracted \"" +
-                                cosmic::PathToUtf8(cd_root) + "\" --bundle \"" +
-                                cosmic::PathToUtf8(bpath) + "\" --mods \"" +
-                                cosmic::PathToUtf8(state.mods_dir) + "\"";
-              const int rc = std::system(cmd.c_str());
+              auto run_py = [&](const std::wstring& exe_name, std::string& captured) -> DWORD {
+                SECURITY_ATTRIBUTES sa{};
+                sa.nLength = sizeof(sa);
+                sa.bInheritHandle = TRUE;
+                HANDLE read_pipe = nullptr;
+                HANDLE write_pipe = nullptr;
+                if (!CreatePipe(&read_pipe, &write_pipe, &sa, 0)) {
+                  return 9999;
+                }
+                SetHandleInformation(read_pipe, HANDLE_FLAG_INHERIT, 0);
+
+                std::wstring args = exe_name + L" \"" + script.wstring() + L"\" --extracted \"" +
+                                    cd_root.wstring() + L"\" --bundle \"" + bpath.wstring() +
+                                    L"\" --mods \"" + state.mods_dir.wstring() + L"\"";
+                std::vector<wchar_t> cmd_buf(args.begin(), args.end());
+                cmd_buf.push_back(L'\0');
+
+                STARTUPINFOW si{};
+                si.cb = sizeof(si);
+                si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+                si.wShowWindow = SW_HIDE;
+                si.hStdOutput = write_pipe;
+                si.hStdError = write_pipe;
+
+                PROCESS_INFORMATION pi{};
+                const BOOL ok = CreateProcessW(nullptr, cmd_buf.data(), nullptr, nullptr, TRUE,
+                                               CREATE_NO_WINDOW, nullptr,
+                                               state.exe_dir.c_str(), &si, &pi);
+                CloseHandle(write_pipe);
+                if (!ok) {
+                  CloseHandle(read_pipe);
+                  return 9998;
+                }
+                char tmp[512];
+                DWORD nread = 0;
+                while (ReadFile(read_pipe, tmp, sizeof(tmp), &nread, nullptr) && nread > 0) {
+                  captured.append(tmp, nread);
+                  if (captured.size() > 2048) captured.resize(2048);
+                }
+                CloseHandle(read_pipe);
+                WaitForSingleObject(pi.hProcess, 120000);
+                DWORD exit_code = 1;
+                GetExitCodeProcess(pi.hProcess, &exit_code);
+                CloseHandle(pi.hProcess);
+                CloseHandle(pi.hThread);
+                return exit_code;
+              };
+
+              std::string py_out;
+              DWORD rc = run_py(L"python", py_out);
+              if (rc == 9998) {
+                py_out.clear();
+                rc = run_py(L"py -3", py_out);
+              }
               state.RefreshMods();
               if (rc == 0) {
-                if (!state.IsModEnabled("cosmic_expansion")) {
-                  state.config.enabled_mods.insert(state.config.enabled_mods.begin(),
-                                                   "cosmic_expansion");
+                auto pos = std::find(state.config.enabled_mods.begin(),
+                                     state.config.enabled_mods.end(), "cosmic_expansion");
+                if (pos != state.config.enabled_mods.end()) {
+                  state.config.enabled_mods.erase(pos);
                 }
-                state.SetToast("Expansao instalada e ativada em mods/cosmic_expansion/!", false,
-                               now_sec);
-              } else {
+                state.config.enabled_mods.insert(state.config.enabled_mods.begin(),
+                                                 "cosmic_expansion");
+                state.config.master_control = true;
+                state.config.ultimate_anytime = true;
+                std::string save_err;
+                cosmic::SaveAppConfig(state.config_path, state.config, save_err);
                 state.SetToast(
-                    "Falha ao executar install_cosmic_expansion.py (verifique Python 3 no PATH).",
-                    true, now_sec);
+                    "Expansao v1.1.1 instalada e ativada! Master Control (LT+RT) e Supremo "
+                    "Livre (L3/F) ligados.",
+                    false, now_sec);
+              } else {
+                while (!py_out.empty() && (py_out.back() == '\r' || py_out.back() == '\n')) {
+                  py_out.pop_back();
+                }
+                const std::string detail = py_out.empty()
+                                               ? "verifique Python 3 no PATH."
+                                               : py_out.substr(py_out.size() > 140 ? py_out.size() - 140 : 0);
+                state.SetToast("Falha ao instalar expansao (" + std::to_string(rc) + "): " + detail,
+                               true, now_sec);
               }
             }
           }
