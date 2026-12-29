@@ -75,7 +75,7 @@ if (COSMIC_USE_PREGENERATED)
   target_compile_definitions(
     cosmic_recomp_common
     PRIVATE
-      COSMIC_BUILD_VERSION="0.9.0"
+      COSMIC_BUILD_VERSION="1.0.2"
       COSMIC_GIT_COMMIT="${COSMIC_GIT_COMMIT}"
       REXGLUE_BUILD_CONFIG="$<CONFIG>"
   )
@@ -106,14 +106,14 @@ if (COSMIC_USE_PREGENERATED)
   target_compile_definitions(
     cosmic_recomp
     PRIVATE
-      COSMIC_BUILD_VERSION="0.9.0"
+      COSMIC_BUILD_VERSION="1.0.2"
       COSMIC_GIT_COMMIT="${COSMIC_GIT_COMMIT}"
   )
   target_link_libraries(
     cosmic_recomp PRIVATE cosmic_recomp_recompiled cosmic_recomp_common rex::sdk
   )
   if (WIN32)
-    target_link_libraries(cosmic_recomp PRIVATE dxgi psapi)
+    target_link_libraries(cosmic_recomp PRIVATE dxgi psapi gdi32 user32)
   endif ()
   if (REXGLUE_SHADER_CACHE_SOURCE)
     target_sources(cosmic_recomp PRIVATE ${REXGLUE_SHADER_CACHE_SOURCE})
@@ -132,7 +132,7 @@ else ()
   target_compile_definitions(
     cosmic_recomp_common
     PRIVATE
-      COSMIC_BUILD_VERSION="0.9.0"
+      COSMIC_BUILD_VERSION="1.0.2"
       COSMIC_GIT_COMMIT="${COSMIC_GIT_COMMIT}"
       REXGLUE_BUILD_CONFIG="$<CONFIG>"
   )
@@ -147,11 +147,11 @@ else ()
   target_compile_definitions(
     cosmic_recomp
     PRIVATE
-      COSMIC_BUILD_VERSION="0.9.0"
+      COSMIC_BUILD_VERSION="1.0.2"
       COSMIC_GIT_COMMIT="${COSMIC_GIT_COMMIT}"
   )
   target_link_libraries(cosmic_recomp PRIVATE cosmic_recomp_common)
   if (WIN32)
-    target_link_libraries(cosmic_recomp PRIVATE dxgi psapi)
+    target_link_libraries(cosmic_recomp PRIVATE dxgi psapi gdi32 user32)
   endif ()
 endif ()
