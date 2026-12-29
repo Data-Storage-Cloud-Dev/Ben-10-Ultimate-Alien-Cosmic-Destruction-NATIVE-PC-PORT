@@ -22,8 +22,11 @@ constexpr uint32_t kBridgeWheelPageId = 0x55A1000Au;
 //   and Cannonbolt (Form 23 -> Ultimate Cannonbolt Form 24 when expansion is installed).
 // - Gameplay tweaks: Infinite Energy, God Mode, Hardcore (50% HP), Infinite Ultimate Time, No Cooldown.
 // - Master Control wheel paging (LT + RT): cycles through all unlocked & expansion alien pages.
+// - Optional Cosmic Expansion Pack bytecode (extra_forms_ds + upgrade_init_5b258dcd + wheel gate).
 bool PatchGlobalsDsForUltimateAnytime(const std::vector<uint8_t>& original_ds,
                                       std::vector<uint8_t>& out_patched,
-                                      const std::vector<uint8_t>* extra_forms_ds = nullptr);
+                                      const std::vector<uint8_t>* extra_forms_ds = nullptr,
+                                      const std::vector<uint8_t>* upgrade_init_code = nullptr,
+                                      bool enable_expansion_wheel = false);
 
 }  // namespace cosmic
