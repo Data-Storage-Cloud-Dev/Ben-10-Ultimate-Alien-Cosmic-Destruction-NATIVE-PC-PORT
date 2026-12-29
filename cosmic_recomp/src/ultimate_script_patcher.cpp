@@ -1206,7 +1206,9 @@ std::vector<DsRecord> BuildUltimateAnytimeRecords() {
 
 bool PatchGlobalsDsForUltimateAnytime(const std::vector<uint8_t>& original_ds,
                                       std::vector<uint8_t>& out_patched,
-                                      const std::vector<uint8_t>* extra_forms_ds) {
+                                      const std::vector<uint8_t>* extra_forms_ds,
+                                      const std::vector<uint8_t>* upgrade_init_code,
+                                      bool enable_expansion_wheel) {
   out_patched.clear();
   if (original_ds.size() < 8u || ReadBE32(original_ds.data()) != kDsMagic) {
     REXLOG_WARN("UltimateAnytime: globals.ds magic mismatch");
@@ -1241,18 +1243,79 @@ bool PatchGlobalsDsForUltimateAnytime(const std::vector<uint8_t>& original_ds,
   const uint32_t id_update = DsCrc32Lower("switch_form_update");
   const uint32_t id_destroy = DsCrc32Lower("destroy_form_switching");
   constexpr uint32_t id_load = 0xAAC6A726u;
+  constexpr uint32_t id_restore_hotkeys = 0xA67003D2u;
+  constexpr uint32_t id_upgrade_init = 0x5B258DCDu;
 
   bool hooked_update = false;
   bool hooked_destroy = false;
   bool hooked_load = false;
+  bool hooked_restore = false;
+  bool patched_upgrade_init = false;
+  bool patched_wheel_gate = false;
 
   for (auto& rec : recs) {
     if (rec.id == id_update) {
+      if (enable_expansion_wheel) {
+        // Expand normal-alien wheel gate (allows opening wheel while in Forms 19..23)
+        // Pattern from AllAliensPatch.cs: [0x00040317, 0x39a39c8c, ..., 0x05041b13, 0x0006050f]
+        size_t gate = 0;
+        bool found_gate = false;
+        for (size_t i = 0; i + 6u <= rec.words.size();) {
+          if (rec.words[i] == 0x00040317u && rec.words[i + 1u] == 0x39A39C8Cu &&
+              rec.words[i + 4u] == 0x05041B13u && rec.words[i + 5u] == 0x0006050Fu) {
+            gate = i + 6u;
+            found_gate = true;
+            break;
+          }
+          const size_t len = InsnWordLength(rec.words, i);
+          if (len == 0) break;
+          i += len;
+        }
+        if (found_gate) {
+          constexpr std::array<float, 5> kExpForms = {19.0f, 20.0f, 21.0f, 22.0f, 23.0f};
+          std::vector<uint32_t> extra_gate;
+          extra_gate.reserve(kExpForms.size() * 4u);
+          for (float fid : kExpForms) {
+            extra_gate.push_back(0x00000403u);
+            extra_gate.push_back(FloatToBits(fid));
+            extra_gate.push_back(0x05041B10u);
+            extra_gate.push_back(0x06050615u);
+          }
+          const uint32_t shift = static_cast<uint32_t>(extra_gate.size());
+          for (size_t at = 0; at < rec.words.size();) {
+            const uint32_t w = rec.words[at];
+            const uint32_t op = w & 0xFFu;
+            if (op == 0x1Du) {
+              const uint32_t tgt = w >> 8;
+              if (tgt > gate) rec.words[at] = ((tgt + shift) << 8) | op;
+            } else if (op == 0x1Eu || op == 0x1Fu) {
+              const uint32_t tgt = w >> 16;
+              if (tgt > gate) rec.words[at] = ((tgt + shift) << 16) | (w & 0xFFFFu);
+            }
+            const size_t len = InsnWordLength(rec.words, at);
+            if (len == 0) break;
+            at += len;
+          }
+          rec.words.insert(rec.words.begin() + static_cast<std::ptrdiff_t>(gate),
+                           extra_gate.begin(), extra_gate.end());
+          patched_wheel_gate = true;
+        }
+      }
       hooked_update = InsertZeroArgCallAt(rec.words, 34u, DsCrc32Lower("UaUltUpdate"));
     } else if (rec.id == id_destroy) {
       hooked_destroy = InsertZeroArgCallAt(rec.words, 0u, DsCrc32Lower("UaUltUnload"));
     } else if (rec.id == id_load) {
       hooked_load = InsertZeroArgCallAt(rec.words, 87u, DsCrc32Lower("UaUltLoad"));
+    } else if (rec.id == id_restore_hotkeys) {
+      hooked_restore = InsertZeroArgCallAt(rec.words, 0u, DsCrc32Lower("UaMcRestore"));
+    } else if (rec.id == id_upgrade_init && upgrade_init_code && !upgrade_init_code->empty() &&
+               (upgrade_init_code->size() % 4u) == 0u) {
+      const size_t wcnt = upgrade_init_code->size() / 4u;
+      rec.words.resize(wcnt);
+      for (size_t w = 0; w < wcnt; ++w) {
+        rec.words[w] = ReadBE32(upgrade_init_code->data() + w * 4u);
+      }
+      patched_upgrade_init = true;
     }
   }
 
@@ -1260,6 +1323,10 @@ bool PatchGlobalsDsForUltimateAnytime(const std::vector<uint8_t>& original_ds,
     REXLOG_WARN("UltimateAnytime: failed to hook globals.ds (update={} destroy={} load={})",
                 hooked_update, hooked_destroy, hooked_load);
     return false;
+  }
+  if (enable_expansion_wheel) {
+    REXLOG_INFO("CosmicExpansion: globals.ds hooks (wheel_gate={} upgrade_init={} restore={})",
+                patched_wheel_gate, patched_upgrade_init, hooked_restore);
   }
 
   auto added = BuildUltimateAnytimeRecords();

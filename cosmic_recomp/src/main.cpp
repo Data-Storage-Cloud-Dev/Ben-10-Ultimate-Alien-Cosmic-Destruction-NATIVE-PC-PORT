@@ -1,5 +1,6 @@
 // cosmic_recomp - ReXGlue Recompiled Project (Ben 10 Ultimate Alien: Cosmic Destruction, Title ID 445007F7)
 
+#include <algorithm>
 #include <filesystem>
 #include <format>
 #include <optional>
@@ -276,20 +277,16 @@ class CosmicRecompApp : public rex::app::TitleApp {
   }
 
   rex::Result<std::shared_ptr<rex::filesystem::IFileSystemProvider>> CreateGameSource() override {
-    auto mod_overlays = cosmic::BuildModVfsOverlays(resolved_mods_dir_, config_.enabled_mods);
-    if (!mod_overlays.empty()) {
-      auto res = GetTitleRuntime().SetVFSOverlays(std::move(mod_overlays));
-      if (!res) {
-        REXLOG_WARN("Mods: failed to set VFS overlays: {}", res.error().GetDescription());
-      }
-    }
-
+    const bool has_expansion_enabled =
+        std::find(config_.enabled_mods.begin(), config_.enabled_mods.end(), "cosmic_expansion") !=
+        config_.enabled_mods.end();
     const bool need_script_patch = config_.ultimate_anytime || config_.infinite_energy ||
                                    config_.god_mode || config_.hardcore_mode ||
-                                   config_.master_control;
+                                   config_.master_control || has_expansion_enabled;
     const bool need_lang_patch =
         !config_.game_language.empty() && config_.game_language != "original";
-    if (config_.skip_intro || config_.colors.enabled || need_script_patch || need_lang_patch) {
+    if (config_.skip_intro || config_.colors.enabled || need_script_patch || need_lang_patch ||
+        !config_.enabled_mods.empty()) {
       std::filesystem::path target_root = resolved_game_root_;
       if (auto cli_root = GetCommandLine().Get("title.game_root"); cli_root && !cli_root->empty()) {
         target_root = cosmic::Utf8ToPath(std::string(*cli_root));
@@ -300,11 +297,18 @@ class CosmicRecompApp : public rex::app::TitleApp {
 
       if (auto provider = cosmic::CreateCosmicGameProvider(
               target_root, config_.skip_intro, config_.colors, need_script_patch,
-              config_.game_language, resolved_mods_dir_)) {
+              config_.game_language, resolved_mods_dir_, config_.enabled_mods)) {
         return rex::Ok(std::move(provider));
       }
     }
 
+    auto mod_overlays = cosmic::BuildModVfsOverlays(resolved_mods_dir_, config_.enabled_mods);
+    if (!mod_overlays.empty()) {
+      auto res = GetTitleRuntime().SetVFSOverlays(std::move(mod_overlays));
+      if (!res) {
+        REXLOG_WARN("Mods: failed to set VFS overlays: {}", res.error().GetDescription());
+      }
+    }
     return TitleApp::CreateGameSource();
   }
 
