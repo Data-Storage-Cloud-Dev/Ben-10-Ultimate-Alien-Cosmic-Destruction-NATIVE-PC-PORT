@@ -23,7 +23,7 @@ Port nativo multiplataforma (**Windows x64**, **Linux x64 / Steam Deck** e **And
 - **Mods de Gameplay (patch em memória via `globals.ds`):** **Energia Infinita**, **Modo Treino / Vida Infinita**, **Modo Hardcore (50% HP)** e CrashGuards (Ampfibian / Ultimate Swampfire).
 - **Câmera, HUD & Modo Foto (`F9` / `F8`):** ajuste de **FOV (`-20°..+30°`)**, **Ocultar HUD (`F8`)**, grade 3×3 (`G`), zoom ao vivo (`Q/E` ou `[/]`), ocultar painel (`H`) e captura de screenshots PNG em `saves/screenshots/` (`P` / `F12`).
 - **Gerenciador de Mods Não-Destrutivo (`mods/`):** ative, desative, reordene prioridade e crie templates (`mod.json`) sem alterar `extracted/`.
-- **Dev Kit para Modders:** exportação de texturas `.xbx` para PNG, mapa de funções `globals.ds` e inspetor **Cross-Game `.xbx` (`vaps`)**.
+- **Dev Kit para Modders:** exportação de texturas `.xbx` para PNG, mapa de funções `globals.ds`, inspetor **Cross-Game `.xbx` (`vaps`)** e documentação técnica completa em [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md) + [tools/inspect_assets.py](tools/inspect_assets.py).
 - **Qualidade de Vida & Comunidade:** Pular Logos Iniciais (`skip_intro`), Overlay de Métricas (`F10`), Discord Rich Presence, Perfis de Save (`saves_profiles/`) + Backup `.zip`, Auto-Updater, Multi-idioma (`PT-BR` / `EN` / `ES`), Launcher nativo no Linux/Steam Deck e Controles Touch + seletor SAF no Android.
 
 ---
@@ -48,7 +48,7 @@ Port nativo multiplataforma (**Windows x64**, **Linux x64 / Steam Deck** e **And
 - **Supremo a Qualquer Momento (`L3` / `F`):** evolua Spider Monkey, Humungousaur, Echo Echo, Swampfire e Big Chill para a forma Suprema a qualquer hora, com opções de **Tempo Infinito** e **Recarga Instantânea**.
 - **Customizador de Cores em Tempo Real & Por Alien:** 8 presets prontos (*Original, Albedo, Ben 23, Bad Ben, Nega Ben, Ben 10.000, Eon, Dourado*), recolorização individual por alien (incluindo os 5 Supremos), HUD/Flash e **Presets Compartilháveis (`.json`)** em `mods/color_presets/`.
 - **Mods de Gameplay & Câmera:** **Energia Infinita**, **Modo Treino / Vida Infinita**, **Modo Hardcore (50% HP)**, ajuste de **FOV (`-20°..+30°`)**, **Ocultar HUD (`F8`)** e CrashGuards (Ampfibian / Ultimate Swampfire).
-- **Dev Kit para Modders:** exportação de texturas `.xbx` para PNG, mapa de funções `globals.ds` e inspetor **Cross-Game `.xbx` (`vaps`)**.
+- **Dev Kit para Modders:** exportação de texturas `.xbx` para PNG, mapa de funções `globals.ds`, inspetor **Cross-Game `.xbx` (`vaps`)** e documentação técnica completa em [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md) + [tools/inspect_assets.py](tools/inspect_assets.py).
 - **Gerenciador de Mods Não-Destrutivo (`mods/`):** ative, desative, reordene prioridade e crie templates (`mod.json`) sem alterar `extracted/`.
 - **Modo Foto (`F9`):** grade 3×3 (`G`), zoom/FOV ao vivo (`Q/E` ou `[/]`), ocultar painel (`H`) e captura de screenshots PNG em `saves/screenshots/` (`P` / `F12`).
 - **Overlay de Métricas (`F10`):** FPS, Frametime (ms), GPU + API ativa e uso de RAM em tempo real.
