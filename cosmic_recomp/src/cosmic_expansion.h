@@ -19,13 +19,15 @@
 #include <rex/kernel/memory_view.h>
 #include <rex/kernel/title_runtime.h>
 #include <rex/logging/log_category.h>
+#include <rex/ppc/context.h>
+#include <rex/ppc/hook.h>
 #include <rex/types.h>
 
 #include "gameplay_tweaks.h"
 
-DECLARE_REX_FUNC(sub_821C3878);
-DECLARE_REX_FUNC(sub_821C8100);
-DECLARE_REX_FUNC(sub_82237FA0);
+REX_EXTERN(sub_821C3878);
+REX_EXTERN(sub_821C8100);
+REX_EXTERN(sub_82237FA0);
 
 namespace cosmic::expansion {
 
@@ -64,13 +66,28 @@ inline bool IsReadableGuestRange(uint32_t addr, size_t len) {
   if (!rt) return false;
   const auto view = rt->GetGuestMemory().GetView();
   for (size_t off = 0; off < len; off += 4096u) {
-    if (!view.TryTranslateVirtual<const u8*>(addr + static_cast<uint32_t>(off),
-                                             rex::kernel::kMemoryProtectRead)) {
+    if (!view.TryTranslateVirtual<const uint8_t*>(addr + static_cast<uint32_t>(off),
+                                                  rex::kernel::kMemoryProtectRead)) {
       return false;
     }
   }
-  return view.TryTranslateVirtual<const u8*>(addr + static_cast<uint32_t>(len - 1u),
-                                           rex::kernel::kMemoryProtectRead) != nullptr;
+  return view.TryTranslateVirtual<const uint8_t*>(addr + static_cast<uint32_t>(len - 1u),
+                                                rex::kernel::kMemoryProtectRead) != nullptr;
+}
+
+inline uint8_t LoadU8(const uint8_t* base, uint32_t addr) {
+  return base[addr];
+}
+
+inline uint16_t LoadBE16(const uint8_t* base, uint32_t addr) {
+  uint16_t raw = 0;
+  std::memcpy(&raw, base + addr, 2);
+  return BSwap16(raw);
+}
+
+inline void StoreBE16(uint8_t* base, uint32_t addr, uint16_t val) {
+  const uint16_t raw = BSwap16(val);
+  std::memcpy(base + addr, &raw, 2);
 }
 
 inline uint32_t LoadBE32(const uint8_t* base, uint32_t addr) {
@@ -271,8 +288,8 @@ inline void UpdateBenWristDevice(PPCContext& ctx, uint8_t* base) {
                                   field.load(std::memory_order_relaxed));
   if (!IsReadableGuestRange(address, 4u)) return;
 
-  const uint16_t start = REX_LOAD_U16(address);
-  const uint16_t count = REX_LOAD_U16(address + 2u);
+  const uint16_t start = LoadBE16(base, address);
+  const uint16_t count = LoadBE16(base, address + 2u);
   const bool known =
       (start == kGreenStart && (count == kGreenCount || count == kGreenPieceCount)) ||
       (start == kRealStart && (count == kRealCount || count == kRealPieceCount));
@@ -284,8 +301,8 @@ inline void UpdateBenWristDevice(PPCContext& ctx, uint8_t* base) {
   const uint16_t want_count =
       realistic ? (bolts ? kRealPieceCount : kRealCount) : (bolts ? kGreenPieceCount : kGreenCount);
   if (start == want_start && count == want_count) return;
-  REX_STORE_U16(address, want_start);
-  REX_STORE_U16(address + 2u, want_count);
+  StoreBE16(base, address, want_start);
+  StoreBE16(base, address + 2u, want_count);
   REXLOG_INFO("BenUltimatrix: switched wrist model -> {}{}",
               realistic ? "Realistic" : "Green", bolts ? " + Potis Altiare" : "");
 }
@@ -299,24 +316,24 @@ inline bool TrySwapWayBigMesh(PPCContext& ctx, uint8_t* base, uint32_t source, u
     return call.r3.u32;
   };
   const uint32_t orig = lookup(source);
-  if (!IsValidGuestAddr(orig) || REX_LOAD_U32(orig + 8u) != source ||
-      REX_LOAD_U32(orig + 20u) != ctx.r3.u32) {
+  if (!IsValidGuestAddr(orig) || LoadBE32(base, orig + 8u) != source ||
+      LoadBE32(base, orig + 20u) != ctx.r3.u32) {
     return false;
   }
   const uint32_t alt = lookup(target);
-  if (!IsValidGuestAddr(alt) || REX_LOAD_U32(alt + 8u) != target ||
-      !(REX_LOAD_U8(alt + 6u) & 0x30u)) {
+  if (!IsValidGuestAddr(alt) || LoadBE32(base, alt + 8u) != target ||
+      !(LoadU8(base, alt + 6u) & 0x30u)) {
     return false;
   }
-  const uint32_t model = REX_LOAD_U32(alt + 20u);
+  const uint32_t model = LoadBE32(base, alt + 20u);
   if (!IsValidGuestAddr(model) || model == ctx.r3.u32) return false;
 
   PPCContext call = ctx;
   call.r3.u64 = target;
   sub_821C8100(call, base);
   const uint32_t skin = call.r3.u32;
-  if (!IsValidGuestAddr(skin) || REX_LOAD_U32(skin + 72u) != kUltVertices ||
-      REX_LOAD_U32(skin + 76u) != kUltVertices) {
+  if (!IsValidGuestAddr(skin) || LoadBE32(base, skin + 72u) != kUltVertices ||
+      LoadBE32(base, skin + 76u) != kUltVertices) {
     return false;
   }
   ctx.r3.u64 = model;
@@ -326,8 +343,8 @@ inline bool TrySwapWayBigMesh(PPCContext& ctx, uint8_t* base, uint32_t source, u
 
 inline void OnDrawSkinnedModel(PPCContext& ctx, uint8_t* base) {
   if (!IsValidGuestAddr(ctx.r3.u32) || !IsValidGuestAddr(ctx.r4.u32)) return;
-  const uint32_t vcount = REX_LOAD_U32(ctx.r4.u32 + 72u);
-  const uint32_t vcount2 = REX_LOAD_U32(ctx.r4.u32 + 76u);
+  const uint32_t vcount = LoadBE32(base, ctx.r4.u32 + 72u);
+  const uint32_t vcount2 = LoadBE32(base, ctx.r4.u32 + 76u);
 
   // 1. Custom Ben Ultimatrix wrist device (10089-vertex model from bundled-assets/ben-model)
   if (vcount == 10089u && vcount2 == 10089u) {
