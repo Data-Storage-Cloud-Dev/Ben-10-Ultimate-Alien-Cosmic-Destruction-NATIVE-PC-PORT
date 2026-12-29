@@ -1,4 +1,5 @@
 #include "cosmic_recomp_funcs.54.h"
+#include "../../src/cosmic_expansion.h"
 
 DEFINE_REX_FUNC(sub_820E17B8) {
 	REX_FUNC_PROLOGUE();
@@ -6325,6 +6326,7 @@ DEFINE_REX_FUNC(sub_82201640) {
 	// lwzx r8,r9,r31
 	ctx.r8.u64 = REX_LOAD_U32(ctx.r9.u32 + ctx.r31.u32);
 	// bl 0x82234570
+	cosmic::expansion::way_big::OnDrawSkinnedModel(ctx, base);
 	ctx.lr = 0x822016D0;
 	sub_82234570(ctx, base);
 	// li r4,5633

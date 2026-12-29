@@ -4520,7 +4520,7 @@ DEFINE_REX_FUNC(sub_821ADC40) {
 	// addi r4,r11,-15376
 	ctx.r4.s64 = ctx.r11.s64 + -15376;
 	// lis r3,640
-	ctx.r3.s64 = 41943040;
+	ctx.r3.s64 = 100663296;
 	// bl 0x82164248
 	ctx.lr = 0x821ADC84;
 	sub_82164248(ctx, base);

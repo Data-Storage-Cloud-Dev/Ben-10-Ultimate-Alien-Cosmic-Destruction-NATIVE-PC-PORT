@@ -21,6 +21,7 @@ std::vector<rex::filesystem::MountSource> BuildModVfsOverlays(
 // and in-memory globals.ds patching for Ultimate Anytime (L3 / F).
 std::shared_ptr<rex::filesystem::IFileSystemProvider> CreateCosmicGameProvider(
     const std::filesystem::path& game_root, bool skip_intro, const CustomColorsConfig& colors,
-    bool ultimate_anytime);
+    bool ultimate_anytime, const std::string& game_language = "original",
+    const std::filesystem::path& mods_dir = {});
 
 }  // namespace cosmic

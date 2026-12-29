@@ -3,10 +3,18 @@
 # ==============================================================================
 iso/
 extracted/
+bundled-assets/
 *.iso
 *.ISO
 *.xex
 *.XEX
+*.xbx
+*.XBX
+*.ddf
+*.DDF
+*.fsb
+*.FSB
+*.cdelta
 *.xcp
 *.XCP
 *.xma

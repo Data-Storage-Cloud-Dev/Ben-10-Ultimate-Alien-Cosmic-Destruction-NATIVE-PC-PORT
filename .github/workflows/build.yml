@@ -172,6 +172,10 @@ jobs:
           if (Test-Path "README.md") {
             Copy-Item "README.md" -Destination $stageDir -Force
           }
+          if (Test-Path "tools\install_cosmic_expansion.py") {
+            New-Item -ItemType Directory -Force -Path (Join-Path $stageDir "tools") | Out-Null
+            Copy-Item "tools\install_cosmic_expansion.py" -Destination (Join-Path $stageDir "tools") -Force
+          }
 
           $controllerDbUrl = "https://raw.githubusercontent.com/mdqinc/SDL_GameControllerDB/master/gamecontrollerdb.txt"
           $controllerDbPath = Join-Path $stageDir "gamecontrollerdb.txt"
@@ -352,7 +356,10 @@ jobs:
           stage_dir="dist/${folder_name}"
           archive_path="dist/assets/${folder_name}.tar.gz"
 
-          mkdir -p "$stage_dir/extracted" "$stage_dir/mods" "$stage_dir/update" "$stage_dir/saves" "$stage_dir/logs" "dist/assets"
+          mkdir -p "$stage_dir/extracted" "$stage_dir/mods" "$stage_dir/update" "$stage_dir/saves" "$stage_dir/logs" "$stage_dir/tools" "dist/assets"
+          if [ -f "tools/install_cosmic_expansion.py" ]; then
+            cp "tools/install_cosmic_expansion.py" "$stage_dir/tools/"
+          fi
 
           if [ ! -f "$release_dir/cosmic_recomp" ]; then
             echo "error: cosmic_recomp binary not found in $release_dir" >&2

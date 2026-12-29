@@ -225,6 +225,16 @@ class CosmicRecompApp : public rex::app::TitleApp {
     cosmic::gameplay::SetGameplayMods(config_.ultimate_infinite_time, config_.ultimate_no_cooldown,
                                       config_.infinite_energy, config_.god_mode,
                                       config_.hardcore_mode);
+    // Compute total wheel pages: 3 stock pages (4 + 7 aliens) + extra pages when expansion pack is active
+    const bool has_expansion =
+        std::filesystem::exists(resolved_mods_dir_ / "cosmic_expansion" / "global" / "g_cs.xbx") ||
+        std::filesystem::exists(resolved_mods_dir_ / "cosmic_expansion" / "global" / "g_fa.xbx");
+    const bool is_albedo_palette =
+        config_.colors.enabled && config_.colors.omnitrix_r >= 200 && config_.colors.omnitrix_g <= 80;
+    cosmic::gameplay::SetExpansionMods(
+        config_.master_control, has_expansion ? 5 : 3, config_.ultimate_way_big,
+        config_.ultimatrix_model == "realistic", config_.potis_altiare, config_.adaptive_spin,
+        config_.damage_multiplier, is_albedo_palette);
 
     cosmic::LogStartupHeader(sys, config_, active_gpu_adapter, config_path, resolved_game_root_,
                                 resolved_saves_dir_, rotation);
@@ -275,8 +285,11 @@ class CosmicRecompApp : public rex::app::TitleApp {
     }
 
     const bool need_script_patch = config_.ultimate_anytime || config_.infinite_energy ||
-                                   config_.god_mode || config_.hardcore_mode;
-    if (config_.skip_intro || config_.colors.enabled || need_script_patch) {
+                                   config_.god_mode || config_.hardcore_mode ||
+                                   config_.master_control;
+    const bool need_lang_patch =
+        !config_.game_language.empty() && config_.game_language != "original";
+    if (config_.skip_intro || config_.colors.enabled || need_script_patch || need_lang_patch) {
       std::filesystem::path target_root = resolved_game_root_;
       if (auto cli_root = GetCommandLine().Get("title.game_root"); cli_root && !cli_root->empty()) {
         target_root = cosmic::Utf8ToPath(std::string(*cli_root));
@@ -286,7 +299,8 @@ class CosmicRecompApp : public rex::app::TitleApp {
       }
 
       if (auto provider = cosmic::CreateCosmicGameProvider(
-              target_root, config_.skip_intro, config_.colors, need_script_patch)) {
+              target_root, config_.skip_intro, config_.colors, need_script_patch,
+              config_.game_language, resolved_mods_dir_)) {
         return rex::Ok(std::move(provider));
       }
     }

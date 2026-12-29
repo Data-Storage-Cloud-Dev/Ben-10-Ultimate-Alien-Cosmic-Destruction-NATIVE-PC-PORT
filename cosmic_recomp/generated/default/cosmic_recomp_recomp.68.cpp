@@ -1,4 +1,5 @@
 #include "cosmic_recomp_funcs.68.h"
+#include <cstring>
 
 DEFINE_REX_FUNC(sub_820E26B8) {
 	REX_FUNC_PROLOGUE();
@@ -2595,6 +2596,7 @@ loc_8215CAF4:
 }
 
 DEFINE_REX_FUNC(sub_8215ED50) {
+	// Cosmic callback capacity 64: 8215ED50
 	REX_FUNC_PROLOGUE();
 	u32 ea{};
 	// mflr r12
@@ -2614,7 +2616,7 @@ DEFINE_REX_FUNC(sub_8215ED50) {
 	// beq cr6,0x8215ed88
 	if (ctx.cr6.eq) goto loc_8215ED88;
 	// li r3,744
-	ctx.r3.s64 = 744;
+	ctx.r3.s64 = 4620;
 	// bl 0x82164540
 	ctx.lr = 0x8215ED74;
 	sub_82164540(ctx, base);
@@ -2643,7 +2645,7 @@ loc_8215ED88:
 	// mr r31,r3
 	ctx.r31.u64 = ctx.r3.u64;
 	// li r3,744
-	ctx.r3.s64 = 744;
+	ctx.r3.s64 = 4620;
 	// bl 0x82164540
 	ctx.lr = 0x8215EDA4;
 	sub_82164540(ctx, base);

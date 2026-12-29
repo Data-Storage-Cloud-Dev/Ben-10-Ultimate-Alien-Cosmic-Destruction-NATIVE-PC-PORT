@@ -1892,6 +1892,94 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         }
         ImGui::EndChild();
 
+        ImGui::Spacing();
+        ImGui::BeginChild("##ExpansionBundleCard", ImVec2(0, 0),
+                          ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+        ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f),
+                           "Pacote de Expansao (bundled-assets/): Four Arms, Alien Force, UCB, UWB & Ultimatrix HD");
+        ImGui::TextWrapped(
+            "Coloque a pasta 'bundled-assets/' ao lado do CosmicLauncher (ou selecione abaixo) e "
+            "clique em Instalar. Tudo e instalado em mods/cosmic_expansion/ sem alterar extracted/.");
+        {
+          static std::array<char, 512> bundle_dir_buf{};
+          static bool bundle_init = false;
+          if (!bundle_init) {
+            std::filesystem::path guess = state.exe_dir / "bundled-assets";
+            if (!std::filesystem::exists(guess / "MANIFEST.json")) {
+              std::filesystem::path alt =
+                  state.exe_dir.parent_path() / "Cosmic-Recomp-work-main" / "Cosmic-Recomp-work-main" /
+                  "bundled-assets";
+              if (std::filesystem::exists(alt / "MANIFEST.json")) guess = alt;
+            }
+            const std::string gs = cosmic::PathToUtf8(guess);
+            std::snprintf(bundle_dir_buf.data(), bundle_dir_buf.size(), "%s", gs.c_str());
+            bundle_init = true;
+          }
+
+          const std::filesystem::path bpath = cosmic::Utf8ToPath(bundle_dir_buf.data());
+          const bool has_manifest = std::filesystem::exists(bpath / "MANIFEST.json");
+          const bool exp_installed =
+              std::filesystem::exists(state.mods_dir / "cosmic_expansion" / "mod.json");
+
+          if (has_manifest) {
+            ImGui::TextColored(ImVec4(0.24f, 0.95f, 0.44f, 1.00f),
+                               "[OK] bundled-assets/MANIFEST.json detectado!%s",
+                               exp_installed ? "  |  [INSTALADO em mods/cosmic_expansion/]" : "");
+          } else {
+            ImGui::TextColored(ImVec4(1.00f, 0.72f, 0.28f, 1.00f),
+                               "[!] bundled-assets/ nao encontrado neste caminho (veja o README.md).");
+          }
+
+          ImGui::SetNextItemWidth(420.0f);
+          ImGui::InputTextWithHint("##BundleDirInput", "Pasta bundled-assets/ ...",
+                                   bundle_dir_buf.data(), bundle_dir_buf.size());
+          ImGui::SameLine();
+          if (ImGui::Button("Escolher...##PickBundleDir")) {
+            std::filesystem::path picked;
+            if (PickFolderDialog(hwnd, L"Selecione a pasta bundled-assets/", picked)) {
+              const std::string ps = cosmic::PathToUtf8(picked);
+              std::snprintf(bundle_dir_buf.data(), bundle_dir_buf.size(), "%s", ps.c_str());
+            }
+          }
+          ImGui::SameLine();
+          ImGui::BeginDisabled(!has_manifest);
+          ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.13f, 0.50f, 0.24f, 1.00f));
+          ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.17f, 0.64f, 0.32f, 1.00f));
+          if (ImGui::Button("Instalar Expansao em mods/")) {
+            state.SyncConfigFromBuffers();
+            const auto cd_root = cosmic::ResolvePathRelativeTo(state.exe_dir, state.config.game_root);
+            std::filesystem::path script = state.exe_dir / "tools" / "install_cosmic_expansion.py";
+            if (!std::filesystem::exists(script)) {
+              script = state.exe_dir.parent_path() / "tools" / "install_cosmic_expansion.py";
+            }
+            if (!std::filesystem::exists(script)) {
+              state.SetToast("Script tools/install_cosmic_expansion.py nao encontrado.", true, now_sec);
+            } else {
+              std::string cmd = "python \"" + cosmic::PathToUtf8(script) + "\" --extracted \"" +
+                                cosmic::PathToUtf8(cd_root) + "\" --bundle \"" +
+                                cosmic::PathToUtf8(bpath) + "\" --mods \"" +
+                                cosmic::PathToUtf8(state.mods_dir) + "\"";
+              const int rc = std::system(cmd.c_str());
+              state.RefreshMods();
+              if (rc == 0) {
+                if (!state.IsModEnabled("cosmic_expansion")) {
+                  state.config.enabled_mods.insert(state.config.enabled_mods.begin(),
+                                                   "cosmic_expansion");
+                }
+                state.SetToast("Expansao instalada e ativada em mods/cosmic_expansion/!", false,
+                               now_sec);
+              } else {
+                state.SetToast(
+                    "Falha ao executar install_cosmic_expansion.py (verifique Python 3 no PATH).",
+                    true, now_sec);
+              }
+            }
+          }
+          ImGui::PopStyleColor(2);
+          ImGui::EndDisabled();
+        }
+        ImGui::EndChild();
+
         ImGui::TextDisabled("Ativos: %zu / Encontrados: %zu  (ordem de cima tem maior prioridade)",
                             state.config.enabled_mods.size(), state.discovered_mods.size());
 
@@ -2259,6 +2347,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         ImGui::Separator();
         ImGui::Spacing();
         ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f), "Modos de Gameplay & Desafio");
+        ImGui::Checkbox("Master Control (LT + RT pagina a roda por todos os aliens + expansao)",
+                        &state.config.master_control);
+        ImGui::Checkbox("Ultimate Way Big (L3 na Batalha Final: 1.5x dano + feixe ciano)",
+                        &state.config.ultimate_way_big);
         ImGui::Checkbox("Energia Infinita (barra de habilidades sempre cheia)",
                         &state.config.infinite_energy);
         if (ImGui::Checkbox("Modo Treino / Vida Infinita", &state.config.god_mode) &&
@@ -2270,6 +2362,52 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             state.config.hardcore_mode) {
           state.config.god_mode = false;
         }
+        {
+          static constexpr int kDmgVals[] = {1, 2, 5, 100};
+          static constexpr const char* kDmgLabels[] = {
+              "1x (Normal)", "2x (Dano Dobrado)", "5x (Super Forca)", "100x (OHKO / 1 Golpe)"};
+          int dmg_idx = 0;
+          for (int i = 0; i < 4; ++i) {
+            if (state.config.damage_multiplier == kDmgVals[i]) dmg_idx = i;
+          }
+          ImGui::SetNextItemWidth(220.0f);
+          if (ImGui::Combo("Multiplicador de Dano", &dmg_idx, kDmgLabels, 4)) {
+            state.config.damage_multiplier = kDmgVals[dmg_idx];
+          }
+        }
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+        ImGui::TextColored(ImVec4(0.24f, 0.96f, 0.44f, 1.00f),
+                           "Cosmeticos do Ultimatrix, Idioma In-Game & Performance");
+        {
+          static constexpr const char* kUltModels[] = {"green", "realistic"};
+          static constexpr const char* kUltLabels[] = {
+              "Ultimatrix Verde (Padrao)", "Ultimatrix Realista (requer bundled-assets)"};
+          int um_idx = (state.config.ultimatrix_model == "realistic") ? 1 : 0;
+          ImGui::SetNextItemWidth(280.0f);
+          if (ImGui::Combo("Modelo no Pulso do Ben", &um_idx, kUltLabels, 2)) {
+            state.config.ultimatrix_model = kUltModels[um_idx];
+          }
+          ImGui::SameLine();
+          ImGui::Checkbox("Potis Altiare", &state.config.potis_altiare);
+        }
+        {
+          static constexpr const char* kLangKeys[] = {"original", "pt", "es", "fr", "de", "it"};
+          static constexpr const char* kLangLabels[] = {
+              "Original (Ingles)", "Portugues (PT-BR + mods/translations/pt_br.tsv)",
+              "Espanhol (oficial)", "Frances (oficial)", "Alemao (oficial)", "Italiano (oficial)"};
+          int gl_idx = 0;
+          for (int i = 0; i < 6; ++i) {
+            if (state.config.game_language == kLangKeys[i]) gl_idx = i;
+          }
+          ImGui::SetNextItemWidth(340.0f);
+          if (ImGui::Combo("Idioma dos Textos do Jogo", &gl_idx, kLangLabels, 6)) {
+            state.config.game_language = kLangKeys[gl_idx];
+          }
+        }
+        ImGui::Checkbox("Adaptive Guest Spin (reduz uso de CPU e stutter em espera de GPU)",
+                        &state.config.adaptive_spin);
         ImGui::Checkbox("Ativar Discord Rich Presence (exibe jogo e modo ativo no Discord)",
                         &state.config.discord_rpc);
         ImGui::Spacing();
