@@ -1,0 +1,32 @@
+#include <winver.h>
+
+1 24 "launcher.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,1,3,0
+ PRODUCTVERSION 1,1,3,0
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS 0
+ FILEOS VOS__WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Data-Storage-Cloud-Dev (Community Open Source)\0"
+      VALUE "FileDescription", "Ben 10 Ultimate Alien: Cosmic Destruction - Native PC Launcher\0"
+      VALUE "FileVersion", "1.1.3.0\0"
+      VALUE "InternalName", "CosmicLauncher\0"
+      VALUE "LegalCopyright", "Open Source Community Port (No copyrighted game assets included)\0"
+      VALUE "OriginalFilename", "CosmicLauncher.exe\0"
+      VALUE "ProductName", "Ben 10 UA: Cosmic Destruction PC Port\0"
+      VALUE "ProductVersion", "1.1.3.0\0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

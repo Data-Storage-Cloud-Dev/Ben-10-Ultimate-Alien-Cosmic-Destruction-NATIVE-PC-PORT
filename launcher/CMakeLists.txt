@@ -47,6 +47,7 @@ set(COSMIC_SHARED_CONFIG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../cosmic_recomp/src")
 add_executable(
   CosmicLauncher WIN32
   src/main.cpp
+  src/launcher.rc
   "${COSMIC_SHARED_CONFIG_DIR}/app_config.cpp"
 )
 
@@ -59,7 +60,7 @@ target_compile_definitions(
     _UNICODE
     NOMINMAX
     WIN32_LEAN_AND_MEAN
-    COSMIC_BUILD_VERSION="1.1.2"
+    COSMIC_BUILD_VERSION="1.1.3"
     COSMIC_GIT_COMMIT="${COSMIC_GIT_COMMIT}"
 )
 

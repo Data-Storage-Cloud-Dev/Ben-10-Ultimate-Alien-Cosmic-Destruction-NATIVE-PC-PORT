@@ -108,10 +108,14 @@ extern "C" void sub_82473060(PPCContext& __restrict ctx, u8* base) {
       }
     }
 
+    const int prev_page = cosmic::gameplay::GetWheelPage();
     const int page = cosmic::expansion::GetWheelPager().Poll(
         cosmic::gameplay::IsMasterControlEnabled(), lt, rt,
         cosmic::gameplay::GetTotalWheelPages());
     cosmic::gameplay::SetWheelPage(page);
+    if (page != prev_page) {
+      REXLOG_INFO("MasterControl: wheel page -> {}", page);
+    }
   }
 }
 
@@ -161,6 +165,12 @@ extern "C" void sub_82239138(PPCContext& __restrict ctx, u8* base) {
     } else if (key == cosmic::kBridgeHardcoreId) {
       REX_STORE_U32(slot + 4u, FloatToGuestBits(cosmic::gameplay::IsHardcoreMode() ? 1.0f : 0.0f));
     } else if (key == cosmic::kBridgeMasterControlId) {
+      static std::atomic<bool> logged_mc{false};
+      if (!logged_mc.exchange(true, std::memory_order_relaxed)) {
+        REXLOG_INFO("CosmicBridge: MasterControl active (enabled={}, pages={})",
+                    cosmic::gameplay::IsMasterControlEnabled(),
+                    cosmic::gameplay::GetTotalWheelPages());
+      }
       REX_STORE_U32(slot + 4u,
                     FloatToGuestBits(cosmic::gameplay::IsMasterControlEnabled() ? 1.0f : 0.0f));
     } else if (key == cosmic::kBridgeWheelPageId) {
