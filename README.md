@@ -7,7 +7,7 @@
 
 Port nativo multiplataforma (**Windows x64**, **Linux x64 / Steam Deck** e **Android ARM64**) do jogo de Xbox 360 **Ben 10 Ultimate Alien: Cosmic Destruction** (*Title ID `445007F7`*, Papaya Studio), construído por meio de **recompilação estática PowerPC → C++** com o **[ReXGlue SDK 0.16.1](https://github.com/rexglue/rexglue-sdk)**.
 
-> **Status da Última Build (`v1.1.2`):** Esta versão foi **compilada e validada automaticamente no GitHub Actions**, mas **ainda não foi testada manualmente em gameplay pelo mantenedor**. Caso encontre qualquer problema ao testar, use o botão **Copiar Resumo de Diagnóstico** no Launcher e abra uma Issue com o `logs/latest.log`.
+> **Status da Última Build (`v1.1.3`):** Esta versão foi **compilada e validada automaticamente no GitHub Actions**, mas **ainda não foi testada manualmente em gameplay pelo mantenedor**. Caso encontre qualquer problema ao testar, use o botão **Copiar Resumo de Diagnóstico** no Launcher e abra uma Issue com o `logs/latest.log`.
 
 > **Aviso Legal / Disclaimer:** Este repositório **NÃO contém** nenhuma ISO, `default.xex`, vídeos, áudio, texturas, modelos, `bundled-assets/` ou qualquer arquivo protegido por direitos autorais da Cartoon Network, D3Publisher, Papaya Studio ou Microsoft. Você **precisa fornecer os arquivos extraídos da sua própria cópia legal** do jogo de Xbox 360 na pasta `extracted/`.
 
@@ -21,7 +21,7 @@ Port nativo multiplataforma (**Windows x64**, **Linux x64 / Steam Deck** e **And
 
 ## Como obter e instalar o Pacote de Expansão (`bundled-assets/`)
 
-O runtime `v1.1.2` já inclui **todo o suporte nativo** para **Four Arms (Form 19)**, **Chromastone (20)**, **Jetray (21)**, **Goop (22)**, **Cannonbolt (23)**, **Ultimate Cannonbolt (24)**, **Ultimate Way Big (25)**, **animações `.cdelta`** e **Ultimatrix HD no pulso do Ben (Verde / Realista / Potis Altiare)** — porém os arquivos binários de assets (`bundled-assets/`) **não são distribuídos neste repositório** por questões de direitos autorais.
+O runtime `v1.1.3` já inclui **todo o suporte nativo** para **Four Arms (Form 19)**, **Chromastone (20)**, **Jetray (21)**, **Goop (22)**, **Cannonbolt (23)**, **Ultimate Cannonbolt (24)**, **Ultimate Way Big (25)**, **animações `.cdelta`** e **Ultimatrix HD no pulso do Ben (Verde / Realista / Potis Altiare)** — porém os arquivos binários de assets (`bundled-assets/`) **não são distribuídos neste repositório** por questões de direitos autorais.
 
 ### Passo a Passo para Instalar a Expansão (100% Não-Destrutivo)
 1. **Obtenha ou prepare a pasta `bundled-assets/`:**
@@ -37,7 +37,10 @@ O runtime `v1.1.2` já inclui **todo o suporte nativo** para **Four Arms (Form 1
 
 ---
 
-## Funcionalidades (Mods) Disponíveis (`v1.1.2`)
+## Funcionalidades (Mods) Disponíveis (`v1.1.3`)
+
+- **Correções da `v1.1.3`:**
+  - **Expansão `cosmic_expansion` sem colisão na VM:** removida a mesclagem duplicada de `extra_forms.ds` em `globals.ds` (os 34 registros já existem dentro de `gld_xbx.ds`), adicionados logs de diagnóstico do `MasterControl` e metadados `VERSIONINFO` / manifest `asInvoker` no `CosmicLauncher.exe`.
 
 - **Correções da `v1.1.2` (Android & Linux):**
   - **Caminho externo do Android (`XDG_DATA_HOME`):** `GetExecutableDir()` agora usa `XDG_DATA_HOME` / `XDG_CONFIG_HOME` (`/sdcard/Android/data/<package>/files`) em vez de `/proc/self/exe` (`/system/bin`), corrigindo o fechamento em ~1s no Android (`extracted/`, `saves/`, `config.json` e `logs/latest.log` agora são encontrados corretamente).

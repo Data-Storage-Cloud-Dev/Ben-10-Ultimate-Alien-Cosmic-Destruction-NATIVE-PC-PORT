@@ -838,12 +838,11 @@ def main() -> int:
         (mod_scripts / "upgrade_init_5b258dcd.bin").write_bytes(upg_code)
         summary.append("upgrade_init_5b258dcd.bin")
 
-    merged_form_recs: dict[int, list] = {}
-    for _, _, fb in imported_forms:
-        for rec in parse_ds_records(fb.read_bytes()):
-            merged_form_recs[rec[0]] = rec
-    if merged_form_recs:
-        (mod_scripts / "extra_forms.ds").write_bytes(build_ds(list(merged_form_recs.values())))
+    # Remove any legacy extra_forms.ds (all 34 records already live inside gld_xbx.ds;
+    # duplicating them into globals.ds caused a VM global table collision).
+    legacy_extra = mod_scripts / "extra_forms.ds"
+    if legacy_extra.is_file():
+        legacy_extra.unlink()
 
     # 3. Apply animation .cdelta patches non-destructively into mods/cosmic_expansion/
     deltas_dir = bundle / "deltas"
