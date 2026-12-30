@@ -4,6 +4,7 @@
 #include <array>
 #include <cctype>
 #include <chrono>
+#include <cstdlib>
 #include <ctime>
 #include <fstream>
 #include <iomanip>
@@ -399,6 +400,20 @@ std::filesystem::path GetExecutableDir() {
     }
     buf.resize(buf.size() * 2);
   }
+#elif defined(__ANDROID__)
+  // ReXActivity.java exports getExternalFilesDir(null) into XDG_DATA_HOME / XDG_CONFIG_HOME
+  // (/storage/emulated/0/Android/data/<package>/files). On Android /proc/self/exe resolves to
+  // /system/bin/app_process64, so we must NOT use /proc/self/exe.
+  if (const char* xdg_data = std::getenv("XDG_DATA_HOME"); xdg_data && *xdg_data) {
+    return std::filesystem::path(xdg_data);
+  }
+  if (const char* xdg_cfg = std::getenv("XDG_CONFIG_HOME"); xdg_cfg && *xdg_cfg) {
+    return std::filesystem::path(xdg_cfg);
+  }
+  if (const char* home = std::getenv("HOME"); home && *home) {
+    return std::filesystem::path(home);
+  }
+  return std::filesystem::current_path();
 #else
   std::error_code ec;
   auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
@@ -468,8 +483,12 @@ void NormalizeConfig(AppConfig& cfg) {
     cfg.gpu_adapter = -1;
   }
 
+#ifdef _WIN32
   std::string gd = ToLowerAscii(cfg.gpu_driver);
   cfg.gpu_driver = (gd == "vulkan") ? "vulkan" : "d3d12";
+#else
+  cfg.gpu_driver = "vulkan";
+#endif
 
   std::string op = ToLowerAscii(cfg.overlay_position);
   cfg.overlay_position = (op == "top_right") ? "top_right" : "top_left";
