@@ -737,24 +737,12 @@ class FilteredHostFileProvider final : public rex::filesystem::IFileSystemProvid
             std::vector<uint8_t> raw(static_cast<size_t>(gsz));
             g_in.seekg(0, std::ios::beg);
             if (g_in.read(reinterpret_cast<char*>(raw.data()), gsz)) {
-              std::vector<uint8_t> extra_forms_buf;
               std::vector<uint8_t> upgrade_init_buf;
-              const std::vector<uint8_t>* extra_ptr = nullptr;
               const std::vector<uint8_t>* upgrade_ptr = nullptr;
               if (expansion_enabled && !mods_dir_.empty()) {
                 const auto exp_scripts = mods_dir_ / "cosmic_expansion" / "global" / "scripts";
-                const auto ef_path = exp_scripts / "extra_forms.ds";
-                std::ifstream ef_in(ef_path, std::ios::binary | std::ios::ate);
-                if (ef_in.is_open()) {
-                  const auto efsz = ef_in.tellg();
-                  if (efsz > 8 && efsz < 4 * 1024 * 1024) {
-                    extra_forms_buf.resize(static_cast<size_t>(efsz));
-                    ef_in.seekg(0, std::ios::beg);
-                    if (ef_in.read(reinterpret_cast<char*>(extra_forms_buf.data()), efsz)) {
-                      extra_ptr = &extra_forms_buf;
-                    }
-                  }
-                }
+                // Note: do NOT merge extra_forms.ds into globals.ds — all 34 records already live
+                // inside gld_xbx.ds (merging them into globals.ds causes a VM table collision).
                 const auto up_path = exp_scripts / "upgrade_init_5b258dcd.bin";
                 std::ifstream up_in(up_path, std::ios::binary | std::ios::ate);
                 if (up_in.is_open()) {
@@ -769,7 +757,7 @@ class FilteredHostFileProvider final : public rex::filesystem::IFileSystemProvid
                 }
               }
               auto patched = std::make_shared<std::vector<uint8_t>>();
-              if (PatchGlobalsDsForUltimateAnytime(raw, *patched, extra_ptr, upgrade_ptr,
+              if (PatchGlobalsDsForUltimateAnytime(raw, *patched, nullptr, upgrade_ptr,
                                                    expansion_enabled)) {
                 patched_globals_ds_ = std::move(patched);
                 UpdateNodeSize("global\\scripts", "global\\scripts\\globals.ds",
